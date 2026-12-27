@@ -2,6 +2,14 @@
   "name": "sklearn-typescript",
   "version": "0.1.0",
   "description": "Train, evaluate and save machine learning pipelines in TypeScript for Node.js and browsers.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Lakehouse-Typescript/sklearn-typescript.git"
+  },
+  "homepage": "https://github.com/Lakehouse-Typescript/sklearn-typescript",
+  "bugs": {
+    "url": "https://github.com/Lakehouse-Typescript/sklearn-typescript/issues"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
