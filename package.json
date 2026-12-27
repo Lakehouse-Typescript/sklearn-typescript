@@ -1,0 +1,54 @@
+{
+  "name": "sklearn-typescript",
+  "version": "0.1.0",
+  "description": "Train, evaluate and save machine learning pipelines in TypeScript for Node.js and browsers.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./errors": {
+      "types": "./dist/error-catalog.d.ts",
+      "default": "./dist/error-catalog.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "examples",
+    "README.md",
+    "FEATURES.md",
+    "LICENSE",
+    "NOTICE",
+    "reference/README.md"
+  ],
+  "keywords": [
+    "machine-learning",
+    "scikit-learn",
+    "typescript",
+    "classification",
+    "regression",
+    "clustering"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.examples.json",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "demo": "npm run build && node examples/train.mjs",
+    "prepack": "npm run build",
+    "format": "prettier --write src test examples reference/*.mjs package.json tsconfig*.json",
+    "coverage": "npm run build && node --experimental-test-coverage --test-coverage-include=\"dist/*.js\" --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "prettier": ">=3",
+    "typescript": ">=5.7"
+  }
+}
