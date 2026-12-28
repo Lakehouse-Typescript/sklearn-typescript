@@ -5,6 +5,7 @@ import {
   fitted,
   integer,
   matrix,
+  mean,
   numeric,
   Random,
   range,
@@ -28,6 +29,19 @@ export type TreeNode =
   | { value: number[] }
   | { feature: number; threshold: number; left: TreeNode; right: TreeNode };
 
+function targetOrigin(y: number[], ids: number[]) {
+  let low = y[ids[0]],
+    high = low;
+  for (const i of ids) {
+    low = Math.min(low, y[i]);
+    high = Math.max(high, y[i]);
+  }
+  // Squaring a common offset can consume over half the significand when
+  // the spread is below 2^-13 of it. Otherwise retain the reference order
+  // of arithmetic, which decides ties between equally good splits.
+  return high - low < Math.abs(low) * 2 ** -13 ? low : 0;
+}
+
 function build(
   x: Matrix,
   y: number[],
@@ -36,6 +50,7 @@ function build(
   o: TreeOptions,
   rng: Random,
   weights: number[],
+  unit: number,
 ) {
   const p = x[0].length,
     importance = zeros(p);
@@ -63,6 +78,7 @@ function build(
   function grow(ids: number[], depth: number, known: number[]): TreeNode {
     const n = ids.length,
       counts = zeros(classes),
+      origin = classes ? 0 : targetOrigin(y, ids),
       mass = sum(ids.map((i) => weights[i]));
     let center = 0,
       impurity = 0,
@@ -71,12 +87,13 @@ function build(
       for (const i of ids) counts[y[i]] += weights[i];
       impurity = mass - sum(counts.map((c) => c * c)) / mass;
     } else {
-      total = sum(ids.map((i) => weights[i] * y[i]));
+      total = sum(ids.map((i) => weights[i] * (y[i] - origin)));
       center = total / mass;
-      for (const i of ids) impurity += weights[i] * (y[i] - center) ** 2;
+      for (const i of ids)
+        impurity += weights[i] * (y[i] - origin - center) ** 2;
     }
     const leaf = () => ({
-      value: classes ? counts.map((c) => c / mass) : [center],
+      value: classes ? counts.map((c) => c / mass) : [(origin + center) * unit],
     });
     if (
       depth >= depthLimit ||
@@ -130,7 +147,7 @@ function build(
           partial = total;
           lMass = mass;
           for (let t = n - 1; t >= l; t--) {
-            partial -= weights[ids[t]] * y[ids[t]];
+            partial -= weights[ids[t]] * (y[ids[t]] - origin);
             lMass -= weights[ids[t]];
           }
         } else
@@ -144,7 +161,7 @@ function build(
               left[target] += w;
               r2 -= 2 * right[target] * w - w * w;
               right[target] -= w;
-            } else partial += target * w;
+            } else partial += (target - origin) * w;
           }
         prev = l;
         const rMass = mass - lMass;
@@ -205,6 +222,16 @@ function train(
   );
   const options: TreeOptions =
     forest && classes ? { ...o, maxFeatures: o.maxFeatures ?? "sqrt" } : o;
+  // Use one power-of-two unit for the whole forest so squared gains stay
+  // comparable across nodes, even when the original units overflow or underflow.
+  let unit = 1;
+  if (!classes) {
+    const peak = y.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+    if (peak && (peak > 2 ** 450 || peak < 2 ** -450)) {
+      unit = 2 ** Math.min(1023, Math.floor(Math.log2(peak)));
+      for (let i = 0; i < n; i++) y[i] /= unit;
+    }
+  }
   const trees: TreeNode[] = [],
     weights = zeros(p);
   const size = forest ? integer(o.nEstimators ?? 100, "nEstimators") : 1;
@@ -224,6 +251,7 @@ function train(
       options,
       forest ? new Random(seed) : rng,
       counts,
+      unit,
     );
     trees.push(tree);
     for (let j = 0; j < p; j++) weights[j] += importance[j];
@@ -231,16 +259,18 @@ function train(
   const total = sum(weights) || 1;
   return { trees, weights: weights.map((v) => v / total) };
 }
+function leafValue(row: readonly number[], node: TreeNode) {
+  while ("feature" in node)
+    node =
+      Math.fround(row[node.feature]) <= node.threshold ? node.left : node.right;
+  return node.value;
+}
 function infer(x: Matrix, trees: TreeNode[], k: number) {
   return x.map((row) => {
     const out = zeros(k);
-    for (let node of trees) {
-      while ("feature" in node)
-        node =
-          Math.fround(row[node.feature]) <= node.threshold
-            ? node.left
-            : node.right;
-      for (let i = 0; i < k; i++) out[i] += node.value[i];
+    for (const tree of trees) {
+      const values = leafValue(row, tree);
+      for (let i = 0; i < k; i++) out[i] += values[i];
     }
     return out.map((v) => v / trees.length);
   });
@@ -287,7 +317,13 @@ abstract class TreeRegressor extends Regressor {
   }
   predict(x: Matrix) {
     matrix(x, fitted(this.nFeaturesIn_));
-    return infer(x, this.trees_!, 1).map((a) => a[0]);
+    const trees = this.trees_!;
+    const values = new Array<number>(trees.length);
+    return x.map((row) => {
+      for (let i = 0; i < trees.length; i++)
+        values[i] = leafValue(row, trees[i])[0];
+      return mean(values);
+    });
   }
 }
 export class DecisionTreeClassifier<

@@ -254,6 +254,68 @@ test("nearest neighbors keep full rows through replacements and infinite ties", 
     });
   }
 });
+test("regression splits retain unit differences on a large baseline", () => {
+  for (const x of [
+    [[0], [1], [2], [3]],
+    // The first legal split skips repeated features and accumulates from the right.
+    [[0], [0], [0], [0], [1], [2]],
+  ]) {
+    const y = x.map((_, i) => Number(i >= x.length - 2));
+    const options = { maxDepth: 1, randomState: 0 };
+    const original = new sk.DecisionTreeRegressor(options).fit(x, y);
+    for (const [shift, unit] of [
+      [1e8, 1],
+      [-1e8, 1],
+      [2 ** 50, 1],
+      [2 ** 800, 2 ** 750],
+      [2 ** -700, 2 ** -750],
+    ]) {
+      const shifted = y.map((v) => v * unit + shift);
+      const model = new sk.DecisionTreeRegressor(options).fit(x, shifted);
+      assert.equal(model.trees_[0].threshold, original.trees_[0].threshold);
+      assert.deepEqual(model.predict(x), shifted);
+      assert.equal(model.score(x, shifted), 1);
+      assert.deepEqual(model.featureImportances_, [1]);
+    }
+  }
+});
+
+test("forest splits and leaf means retain bootstrap counts after a shift", () => {
+  const x = Array.from({ length: 8 }, (_, i) => [i]);
+  const shift = 1e10;
+  const y = [0, 2, 1, 3, 9, 12, 10, 11].map((v) => shift + v);
+  // Seed 0 draws rows 4, 3, 2, 0, 0, 2, 6, 1 from the training set.
+  const model = new sk.RandomForestRegressor({
+    nEstimators: 1,
+    maxDepth: 1,
+    randomState: 0,
+  }).fit(x, y);
+  assert.equal(model.trees_[0].threshold, 3.5);
+  assert.deepEqual(model.predict([[0], [7]]), [shift + 7 / 6, shift + 9.5]);
+});
+
+test("forest predictions and importances preserve small variations across trees", () => {
+  const x = Array.from({ length: 24 }, (_, i) => [i % 6, Math.floor(i / 6)]);
+  const y = x.map(([a, b]) => 7 * a + b);
+  const options = { nEstimators: 19, maxDepth: 4, randomState: 3 };
+  const original = new sk.RandomForestRegressor(options).fit(x, y);
+  const shift = 1e10;
+  const model = new sk.RandomForestRegressor(options).fit(
+    x,
+    y.map((v) => v + shift),
+  );
+  close(model.featureImportances_, original.featureImportances_);
+  const expected = original.predict(x);
+  for (const [i, value] of model.predict(x).entries())
+    assert.ok(Math.abs(value - shift - expected[i]) < 3e-6);
+  const constant = 2 ** 50 + 1;
+  model.fit(
+    x,
+    x.map(() => constant),
+  );
+  assert.deepEqual(model.predict([[1, 1]]), [constant]);
+});
+
 test("nonlinear XOR splits may have zero gain at the root", () => {
   const x = [
       [0, 0],
