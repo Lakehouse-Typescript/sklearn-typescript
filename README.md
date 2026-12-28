@@ -2,7 +2,7 @@
 
 Train a classifier in Node.js and run the saved model in a browser. This independent implementation follows scikit-learn conventions for tabular data, including preprocessing, cross-validation and prediction.
 
-Node.js 20+ · [Features](FEATURES.md) · [Model selection and evaluation](GUIDE.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE) · [Notices](NOTICE)
+Node.js 20+ · [Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/sklearn-typescript/blob/main/FEATURES.md) · [Model selection and evaluation](GUIDE.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE) · [Notices](NOTICE)
 
 ## Quick start
 

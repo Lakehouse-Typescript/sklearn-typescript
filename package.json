@@ -6,7 +6,7 @@
     "type": "git",
     "url": "git+https://github.com/Lakehouse-Typescript/sklearn-typescript.git"
   },
-  "homepage": "https://github.com/Lakehouse-Typescript/sklearn-typescript",
+  "homepage": "https://github.com/Lakehouse-Typescript/sklearn-typescript#readme",
   "bugs": {
     "url": "https://github.com/Lakehouse-Typescript/sklearn-typescript/issues"
   },
@@ -34,6 +34,7 @@
     "examples",
     "README.md",
     "FEATURES.md",
+    "GUIDE.md",
     "LICENSE",
     "NOTICE",
     "python/sklearn_typescript.py",
