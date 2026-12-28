@@ -207,13 +207,29 @@ test("nearest neighbors preserve training order for ties across batches", () => 
         d: metric === "manhattan" ? x + y : Math.sqrt(x * x + y * y),
       }))
       .sort((a, b) => a.d - b.d);
-    for (const k of [1, 3, 16, 47, 93]) {
+    for (const k of [1, 3, 16, 17, 47, 93]) {
       const best = ranked.slice(0, k);
       assert.deepEqual(model.kneighbors([[0, 0]], k), {
         indices: [best.map((p) => p.i)],
         distances: [best.map((p) => p.d)],
       });
     }
+  }
+});
+test("nearest neighbors keep full rows through replacements and infinite ties", () => {
+  const large = Number.MAX_VALUE;
+  const samples = [[large], [large], [large], [large], [-large], [-large]];
+  for (const metric of ["euclidean", "manhattan"]) {
+    const model = new sk.NearestNeighbors({ metric }).fit(samples);
+    assert.deepEqual(model.kneighbors([[-large], [large]], 3), {
+      indices: [[4, 5, 0], [0, 1, 2]],
+      distances: [[0, 0, Infinity], [0, 0, 0]],
+    });
+    const ordered = Array.from({ length: 100 }, (_, i) => [99 - i]);
+    assert.deepEqual(model.fit(ordered).kneighbors([[0]], 5), {
+      indices: [[99, 98, 97, 96, 95]],
+      distances: [[0, 1, 2, 3, 4]],
+    });
   }
 });
 test("nonlinear XOR splits may have zero gain at the root", () => {

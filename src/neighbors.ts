@@ -22,6 +22,39 @@ export interface NeighborOptions {
   weights?: "uniform" | "distance";
   metric?: "euclidean" | "manhattan";
 }
+function manhattanDistance(a: readonly number[], b: readonly number[]) {
+  let sum = 0;
+  for (let j = 0; j < a.length; j++) sum += Math.abs(a[j] - b[j]);
+  return sum;
+}
+
+// For small k, insert directly into the two result arrays. Strict comparisons
+// keep earlier training rows first when several candidates are equally close.
+function nearestFew(
+  samples: Matrix,
+  row: readonly number[],
+  k: number,
+  manhattan: boolean,
+) {
+  const distances: number[] = [],
+    indices: number[] = [];
+  for (let i = 0; i < samples.length; i++) {
+    const d = manhattan
+      ? manhattanDistance(row, samples[i])
+      : euclidean(row, samples[i]);
+    if (i >= k && d >= distances[k - 1]) continue;
+    let j = Math.min(i, k - 1);
+    while (j > 0 && d < distances[j - 1]) {
+      distances[j] = distances[j - 1];
+      indices[j] = indices[j - 1];
+      j--;
+    }
+    distances[j] = d;
+    indices[j] = i;
+  }
+  return { distances, indices };
+}
+
 export class NearestNeighbors {
   samples_?: number[][];
   nFeaturesIn_?: number;
@@ -55,6 +88,12 @@ export class NearestNeighbors {
       indices: number[][] = [];
     const manhattan = this.options.metric === "manhattan";
     for (const row of x) {
+      if (nNeighbors <= 16) {
+        const nearest = nearestFew(samples, row, nNeighbors, manhattan);
+        distances.push(nearest.distances);
+        indices.push(nearest.indices);
+        continue;
+      }
       const nearest: { index: number; distance: number }[] = [];
       const trim = () => {
         nearest.sort((a, b) => a.distance - b.distance);
@@ -65,7 +104,7 @@ export class NearestNeighbors {
       for (let index = 0; index < samples.length; index++) {
         const other = samples[index];
         const distance = manhattan
-          ? row.reduce((s, v, i) => s + Math.abs(v - other[i]), 0)
+          ? manhattanDistance(row, other)
           : euclidean(row, other);
         // Stable sorting retains the earliest training samples at equal distances.
         if (cutoff !== undefined && distance >= cutoff) continue;
