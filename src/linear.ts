@@ -32,19 +32,16 @@ abstract class LeastSquares extends Regressor {
     const p = matrix(x);
     numeric(y, x.length);
     check(finite(alpha, "alpha") >= 0, "alpha must be nonnegative");
-    const m = intercept ? columns(x).map(mean) : zeros(p),
-      b = intercept ? mean(y) : 0;
+    const b = intercept ? mean(y) : 0;
     const target = y.map((v) => v - b);
-    const { right, left, singular, tol } = svd(
-      x.map((row) => row.map((v, j) => v - m[j])),
-    );
+    const { right, left, singular, tol, means } = svd(x, intercept);
     const coef = zeros(p);
     singular.forEach((s, i) => {
       if (s <= tol) return;
       const factor = dot(left[i], target) / (s + alpha / s);
       for (let j = 0; j < p; j++) coef[j] += factor * right[i][j];
     });
-    this.intercept_ = finite(b - dot(m, coef), "intercept");
+    this.intercept_ = finite(b - dot(means, coef), "intercept");
     this.nFeaturesIn_ = p;
     this.coef_ = coef;
     this.rank_ = singular.filter((s) => s > tol).length;

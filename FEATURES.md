@@ -63,3 +63,47 @@ Precision, recall and F1 accept `{ average: "binary", posLabel: 1 }` or macro, m
 ## Persistence
 
 `saveModel` produces versioned JSON for a fitted built-in estimator or pipeline. Use `loadModel` and narrow by class, or `loadPredictor` for supervised prediction. Save a fitted search winner with `saveModel(search.bestEstimator_)` after checking that the winner exists. This format belongs to sklearn-typescript. Use trusted files and protect model data like training data, especially for neighbor models that retain samples and targets.
+
+## Serve a fitted scikit-learn pipeline
+
+The [Python exporter](python/sklearn_typescript.py) writes the same versioned JSON as
+`saveModel`. Add the package's `python` folder to `PYTHONPATH` in the training environment.
+For an npm installation, the folder is `node_modules/sklearn-typescript/python`.
+
+```python
+from sklearn.datasets import load_iris
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn_typescript import export_model
+
+x, y = load_iris(return_X_y=True)
+model = make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000)).fit(x, y)
+export_model(model, "iris.json")
+```
+
+Serve `iris.json` with your app. A browser using a bundler can load it directly.
+
+```js
+import { loadPredictor } from "sklearn-typescript";
+
+const response = await fetch("/iris.json");
+if (!response.ok) throw new Error("Model request failed");
+const model = loadPredictor(await response.text());
+const rows = [[5.1, 3.5, 1.4, 0.2]];
+console.log(model.classes_, model.predict(rows), model.predictProba(rows));
+```
+
+Use fitted `LogisticRegression` for binary sigmoid or multiclass softmax probabilities.
+For numeric predictions, fit `LinearRegression` or `Ridge` with a one-dimensional
+target and call `model.predict(rows)`. The exporter includes rank and singular
+values when the solver provides them.
+
+Supported preprocessing includes StandardScaler, numeric
+SimpleImputer with NaN, OneHotEncoder and unweighted ColumnTransformer groups,
+including nested preprocessing pipelines. Use `handle_unknown="ignore"` for all-zero
+unseen categories. Choose `drop=None`, `"first"` or `"if_binary"` with individual
+categories. Pass rows in training column order and JSON `null` for numeric missing
+values handled by an imputer. Probability columns follow `model.classes_`.
+The exported state is designed for inference. Keep the original fitted Python model
+and training configuration for future training.

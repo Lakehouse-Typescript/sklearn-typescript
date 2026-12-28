@@ -36,6 +36,7 @@
     "FEATURES.md",
     "LICENSE",
     "NOTICE",
+    "python/sklearn_typescript.py",
     "reference/README.md"
   ],
   "keywords": [
@@ -50,6 +51,7 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.examples.json",
     "test": "npm run build && node --test test/*.test.mjs",
+    "test:python-browser": "npm run build && node reference/browser.mjs",
     "demo": "npm run build && node examples/train.mjs",
     "prepack": "npm run build",
     "format": "prettier --write src test examples reference/*.mjs package.json tsconfig*.json",

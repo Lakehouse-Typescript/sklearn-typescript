@@ -159,9 +159,12 @@ function validateState(model: SavedEstimator, p: number) {
     );
   } else if (model instanceof LinearRegression || model instanceof Ridge) {
     vector(model.coef_, p);
-    vector(model.singular_);
     check(Number.isFinite(model.intercept_), "Invalid intercept");
-    integer(model.rank_!, "rank", 0);
+    // Some fitted solvers, including scikit-learn Ridge, omit SVD diagnostics.
+    if (model.rank_ !== undefined || model.singular_ !== undefined) {
+      vector(model.singular_);
+      integer(model.rank_!, "rank", 0);
+    }
   } else if (
     model instanceof LogisticRegression ||
     model instanceof GaussianNB

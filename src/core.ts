@@ -49,10 +49,8 @@ export function shape(x: Table, width?: number) {
   );
   const p = width ?? x[0].length;
   for (const row of x)
-    check(
-      Array.isArray(row) && row.length === p,
-      `Expected ${p} features per row`,
-    );
+    if (!Array.isArray(row) || row.length !== p)
+      throw new RangeError(`Expected ${p} features per row`);
   return p;
 }
 export function matrix(x: Matrix, width?: number) {

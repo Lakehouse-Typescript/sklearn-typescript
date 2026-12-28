@@ -33,9 +33,10 @@ export class StandardScaler extends Transform {
     const p = matrix(x),
       cols = columns(x);
     const means = cols.map(mean);
-    const vars = cols.map((col, j) =>
-      mean(col.map((v) => (v - means[j]) ** 2)),
-    );
+    const vars = cols.map((col, j) => {
+      for (let i = 0; i < col.length; i++) col[i] = (col[i] - means[j]) ** 2;
+      return mean(col);
+    });
     this.mean_ = means;
     this.var_ = vars;
     this.scale_ = vars.map((v, j) => {

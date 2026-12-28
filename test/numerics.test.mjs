@@ -71,6 +71,28 @@ test("rank-one, wide and square matrices return the minimum norm solution", () =
     close(pca.inverseTransform(pca.transform(x)), x);
   }
 });
+test("scaling and centered decompositions leave shared input rows intact", () => {
+  const first = Object.freeze([4, 1, -3]);
+  const x = Object.freeze([
+    first,
+    Object.freeze([7, 2, 3]),
+    Object.freeze([3, 9, 1]),
+    first,
+  ]);
+  const y = x.map(([a, b, c]) => 1 + 2 * a + b - c);
+  const scaler = new sk.StandardScaler().fit(x);
+  close(scaler.inverseTransform(scaler.transform(x)), x);
+  const model = new sk.LinearRegression().fit(x, y);
+  close(model.predict(x), y);
+  assert.equal(model.rank_, 2);
+  for (const samples of [x, x.slice(0, 2)]) {
+    const pca = new sk.PCA().fit(samples);
+    close(pca.inverseTransform(pca.transform(samples)), samples);
+  }
+  const origin = new sk.LinearRegression({ fitIntercept: false }).fit(x, y);
+  close(origin.predict(x), y);
+  assert.equal(origin.intercept_, 0);
+});
 test("linear regression supports tiny and large independent scales", () => {
   for (const factor of [1e-200, 1e200]) {
     const fit = new sk.LinearRegression({ fitIntercept: false }).fit(

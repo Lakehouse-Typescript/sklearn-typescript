@@ -169,6 +169,32 @@ test("versioned persistence handles nested transformers and refitting", () => {
     y.slice(0, 4),
   );
 });
+test("regression predictions use fitted coefficients with optional SVD diagnostics", () => {
+  for (const type of ["LinearRegression", "Ridge"]) {
+    const model = {
+      type,
+      nFeaturesIn_: 2,
+      options: { fitIntercept: true },
+      coef_: [2, -1],
+      intercept_: 3,
+    };
+    const encoded = (fields) =>
+      JSON.stringify({
+        format: "sklearn-typescript",
+        version: 1,
+        model: { ...model, ...fields },
+      });
+    const fitted = sk.loadPredictor(encoded());
+    assert.equal(fitted.task, "regression");
+    assert.deepEqual(fitted.predict([[4, 1]]), [10]);
+    assert.deepEqual(
+      sk.loadModel(sk.saveModel(fitted)).predict([[4, 1]]),
+      [10],
+    );
+    assert.throws(() => sk.loadModel(encoded({ rank_: 2 })));
+    assert.throws(() => sk.loadModel(encoded({ singular_: [2, 1] })));
+  }
+});
 test("reject invalid format, dimensions, fitted state and unknown estimators", () => {
   assert.throws(() => sk.saveModel(new sk.Ridge()), sk.NotFittedError);
   assert.throws(() => sk.loadModel("{}"), /format/);

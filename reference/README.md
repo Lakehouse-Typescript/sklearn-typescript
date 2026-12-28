@@ -28,3 +28,21 @@ The checker compares every held-out prediction with scikit-learn and checks the 
 ## Local coverage
 
 On Node.js 24, run `npm run coverage` to measure compiled library lines, branches and functions. The command builds the package and runs the same tests as `npm test`.
+
+## Predict in Chromium with a fitted Python model
+
+From a checkout, use the Python environment above and an optional local Playwright installation.
+
+```sh
+npm install --no-save --package-lock=false playwright-core
+npx playwright-core install chromium
+PYTHON=.venv/bin/python npm run test:python-browser
+```
+
+The comparison trains in Python and passes the exported JSON to Chromium.
+It checks class order, predictions and every probability for binary classifiers,
+multiclass Iris and mixed numeric and categorical columns, including an unseen
+category and a missing value. Linear regression and a scaled Ridge pipeline use
+held-out Diabetes rows. Maximum absolute errors for regression predictions and
+class probabilities must stay below 1e-10. Set `CHROMIUM_BIN` to use an existing
+browser executable.

@@ -3,6 +3,7 @@ import {
   columns,
   dot,
   finite,
+  mean,
   range,
   zeros,
   type Matrix,
@@ -10,9 +11,18 @@ import {
 
 // One-sided Jacobi SVD keeps small singular values that are lost in XᵀX.
 // Rotate the smaller dimension for wide inputs.
-export function svd(x: Matrix) {
+export function svd(x: Matrix, center: boolean) {
   const wide = x.length < x[0].length;
   const a = wide ? x.map((row) => [...row]) : columns(x);
+  // Center the SVD's private working copy in its final orientation. Tall
+  // matrices already have one work vector per feature, ready for mean().
+  const means = center ? (wide ? columns(x) : a).map(mean) : zeros(x[0].length);
+  if (center) {
+    for (let i = 0; i < a.length; i++) {
+      const vector = a[i];
+      for (let j = 0; j < vector.length; j++) vector[j] -= means[wide ? j : i];
+    }
+  }
   const k = a.length;
   let scale = 0;
   for (const col of a)
@@ -61,8 +71,10 @@ export function svd(x: Matrix) {
   const right: number[][] = [];
   const left: number[][] = [];
   for (const i of order) {
-    let col =
-      norms[i] > tol ? a[i].map((t) => t / norms[i]) : zeros(a[i].length);
+    let col = a[i];
+    if (norms[i] > tol) {
+      for (let j = 0; j < col.length; j++) col[j] /= norms[i];
+    } else col.fill(0);
     if (wide && norms[i] <= tol) {
       // Complete an orthonormal basis for null directions in a wide PCA.
       for (let j = 0; j < col.length; j++) {
@@ -85,6 +97,7 @@ export function svd(x: Matrix) {
   return {
     right,
     left,
+    means,
     singular: order.map((i) => finite(norms[i] * scale, "Singular value")),
     tol: tol * scale,
   };

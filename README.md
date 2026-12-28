@@ -38,3 +38,5 @@ Each fold fits its own scaler and classifier. The final pipeline learns from all
 Run `npm pack` to create a local archive. In TypeScript, use `new LogisticRegression<string>()` for text labels.
 
 [Predict delivery time](examples/delivery.mjs) · [Tune parameters](examples/search.ts) · [Find clusters](GUIDE.md#find-clusters) · [Reference checks](reference/README.md)
+
+[Use a Python-trained classifier or regressor in a browser](FEATURES.md#serve-a-fitted-scikit-learn-pipeline)

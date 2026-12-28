@@ -2,12 +2,10 @@ import { Transform } from "./base.js";
 import {
   argmax,
   check,
-  columns,
   dot,
   fitted,
   integer,
   matrix,
-  mean,
   sum,
   type Matrix,
 } from "./core.js";
@@ -36,10 +34,7 @@ export class PCA extends Transform {
       "nComponents must be positive and at most min(samples, features)",
     );
     if (k >= 1) integer(k, "nComponents");
-    const m = columns(x).map(mean);
-    const { right, singular } = svd(
-      x.map((row) => row.map((v, j) => v - m[j])),
-    );
+    const { right, singular, means } = svd(x, true);
     const variances = singular.map((s) => (s * s) / (x.length - 1));
     const total = sum(variances);
     const ratios = variances.map((v) => (total ? v / total : 0));
@@ -54,7 +49,7 @@ export class PCA extends Transform {
       .map((col) =>
         col[argmax(col.map(Math.abs))] < 0 ? col.map((v) => -v) : col,
       );
-    this.mean_ = m;
+    this.mean_ = means;
     this.nFeaturesIn_ = p;
     this.singularValues_ = singular.slice(0, k);
     this.explainedVariance_ = variances.slice(0, k);
