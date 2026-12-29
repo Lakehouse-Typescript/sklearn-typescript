@@ -98,12 +98,27 @@ export function sum(x: readonly number[]) {
   return x.reduce((a, b) => a + b, 0);
 }
 export function mean(x: readonly number[]) {
-  // Center first so repeated decimals have exactly zero residual.
-  const origin = x[0];
-  let delta = 0;
-  for (const value of x) delta += value - origin;
-  if (Number.isFinite(delta)) return origin + delta / x.length;
-  return x.reduce((total, value) => total + value / x.length, 0);
+  if (!x.length) return NaN;
+  if (x.every((v) => v === x[0])) return x[0];
+  // Compensate the sum itself. Subtracting a large first observation from
+  // every sample can erase a small remainder before summation even begins.
+  function average(scale: number) {
+    let total = 0,
+      error = 0;
+    for (const value of x) {
+      const v = value / scale,
+        next = total + v;
+      if (Number.isFinite(next))
+        error +=
+          Math.abs(total) >= Math.abs(v) ? total - next + v : v - next + total;
+      total = next;
+    }
+    return ((total + error) / x.length) * scale;
+  }
+  const result = average(1);
+  return Number.isFinite(result)
+    ? result
+    : average(2 ** Math.ceil(Math.log2(x.length)));
 }
 export function columns(x: Matrix) {
   return x[0].map((_, j) => x.map((row) => row[j]));

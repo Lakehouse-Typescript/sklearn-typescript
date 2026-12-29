@@ -59,6 +59,7 @@
     "coverage": "npm run build && node --experimental-test-coverage --test-coverage-include=\"dist/*.js\" --test test/*.test.mjs"
   },
   "devDependencies": {
+    "arrow-typescript": ">=0.1.0",
     "prettier": ">=3",
     "typescript": ">=5.7"
   }

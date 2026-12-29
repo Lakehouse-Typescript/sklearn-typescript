@@ -17,3 +17,4 @@ export * from "./pipeline.js";
 export * from "./metrics.js";
 export * from "./selection.js";
 export * from "./persistence.js";
+export * from "./named.js";

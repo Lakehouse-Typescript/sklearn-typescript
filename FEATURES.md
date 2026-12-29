@@ -38,7 +38,9 @@ Use `fitTransform(x)` on training data and `transform(x)` on subsequent rows.
 | `PolynomialFeatures` | `degree`, `includeBias` and `interactionOnly`. Output grows combinatorially with width and degree. |
 | `PCA` | Center columns, select `nComponents` by count or variance fraction and optionally `whiten`. Inspect `components_`, `explainedVariance_` and `explainedVarianceRatio_`. |
 
-The three column scalers and PCA provide `inverseTransform`. `ColumnTransformer` accepts groups of zero-based column indices and a transformer or `"passthrough"`. Output follows group order. Set `remainder: "passthrough"` to append unused numeric columns. Use `TransformerPipeline` for a sequence of transformations inside a group. `Pipeline(steps, estimator)` clones templates before fitting. The learned copies are available as `steps_` and `estimator_`.
+The three column scalers and PCA provide `inverseTransform`. `RobustScaler` uses unit scale for interquartile ranges below ten times `Number.EPSILON`. Choose a `MinMaxScaler` feature range that gives each column a finite positive scale. A failed range check preserves the previously fitted model.
+
+`ColumnTransformer` accepts groups of zero-based column indices and a transformer or `"passthrough"`. Output follows group order. Set `remainder: "passthrough"` to append unused numeric columns. Use `TransformerPipeline` for a sequence of transformations inside a group. `Pipeline(steps, estimator)` clones templates before fitting. The learned copies are available as `steps_` and `estimator_`.
 
 ## Clustering
 
@@ -60,9 +62,33 @@ The three column scalers and PCA provide `inverseTransform`. `ColumnTransformer`
 
 Precision, recall and F1 accept `{ average: "binary", posLabel: 1 }` or macro, micro and weighted averaging. A zero denominator contributes zero.
 
+## Train and serve by feature name
+
+Use `NamedPredictor` to train on an `arrow-typescript` table and serve the fitted model from JSON records. The [typed delivery example](examples/named.ts) keeps distance first and stops second, even when their input order changes.
+
+```js
+import { tableFromArrays } from "arrow-typescript";
+import { LinearRegression, NamedPredictor, loadNamedPredictor, saveModel } from "sklearn-typescript";
+
+const deliveries = tableFromArrays({
+  stops: [2, 1, 4, 3],
+  distance: [1n, 2n, 3n, 4n],
+  minutes: [5, 4, 11, 10],
+});
+const model = new NamedPredictor(new LinearRegression(), ["distance", "stops"]);
+model.fit(deliveries, "minutes");
+const restored = loadNamedPredictor(saveModel(model));
+console.log(restored.predict([{ stops: 2, distance: 3, route: "A" }])); // [7]
+```
+
+- Supply the feature names in training order. For an existing fitted estimator or pipeline, use `new NamedPredictor(fittedModel, names)`. The saved model carries this order in `featureNamesIn_`.
+- Pass a table, record batch or array of records to `fit`, `score`, `predict` and classifier `predictProba`. For `fit` and `score`, give a separate target column name or an aligned array of labels. Probability columns follow `classes_`.
+- Names match exactly. Each record supplies every feature as an own property. Extra fields stay outside the model. Arrow projection reads only the selected vectors and preserves row order across slices and batches. For bounded prediction memory, call `predict` on each batch.
+- Use finite numbers and integers in the JavaScript safe range, including Arrow 64-bit integers and `bigint` values. Convert decimals and timestamps to a chosen scale or unit before fitting. In a pipeline, route numeric `null` and `NaN` values through `SimpleImputer` and string or boolean categories through `OneHotEncoder`.
+
 ## Persistence
 
-`saveModel` produces versioned JSON for a fitted built-in estimator or pipeline. Use `loadModel` and narrow by class, or `loadPredictor` for supervised prediction. Save a fitted search winner with `saveModel(search.bestEstimator_)` after checking that the winner exists. This format belongs to sklearn-typescript. Use trusted files and protect model data like training data, especially for neighbor models that retain samples and targets.
+`saveModel` produces versioned JSON for a fitted built-in estimator or pipeline. Use `loadModel` and narrow by class, `loadPredictor` for positional inputs, or `loadNamedPredictor` for named inputs. Save a fitted search winner with `saveModel(search.bestEstimator_)` after checking that the winner exists. This format belongs to sklearn-typescript. Use trusted files and protect model data like training data, especially for neighbor models that retain samples and targets.
 
 ## Serve a fitted scikit-learn pipeline
 

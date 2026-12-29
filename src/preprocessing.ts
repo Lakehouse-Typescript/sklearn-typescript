@@ -34,8 +34,14 @@ export class StandardScaler extends Transform {
       cols = columns(x);
     const means = cols.map(mean);
     const vars = cols.map((col, j) => {
-      for (let i = 0; i < col.length; i++) col[i] = (col[i] - means[j]) ** 2;
-      return mean(col);
+      // A rounded mean can leave a nonzero mean residual for offset features.
+      let residual = 0;
+      for (let i = 0; i < col.length; i++) {
+        const delta = col[i] - means[j];
+        residual += delta;
+        col[i] = delta * delta;
+      }
+      return Math.max(0, mean(col) - (residual / col.length) ** 2);
     });
     this.mean_ = means;
     this.var_ = vars;
@@ -64,6 +70,18 @@ export class StandardScaler extends Transform {
   }
 }
 
+// For a range wider than Number.MAX_VALUE, work with its half-span and
+// interpolate between the endpoints. The fitted scale alone can be subnormal.
+function wideRange(
+  value: number,
+  a: number,
+  b: number,
+  low: number,
+  high: number,
+) {
+  const w = (value / 2 - a / 2) / (b / 2 - a / 2);
+  return (1 - w) * low + w * high;
+}
 export class MinMaxScaler extends Transform {
   dataMin_?: number[];
   dataMax_?: number[];
@@ -95,13 +113,22 @@ export class MinMaxScaler extends Transform {
         maxes[j] = Math.max(maxes[j], row[j]);
       }
     }
-    this.dataMin_ = mins;
-    this.dataMax_ = maxes;
-    this.scale_ = maxes.map((v, j) => {
+    const scales = maxes.map((v, j) => {
       // Match scikit-learn's float64 threshold for near-constant features.
       const span = v - mins[j];
-      return (high - low) / (span < 10 * Number.EPSILON ? 1 : span);
+      const scale =
+        !Number.isFinite(span) || !Number.isFinite(high - low)
+          ? (high / 2 - low / 2) / (v / 2 - mins[j] / 2)
+          : (high - low) / (span < 10 * Number.EPSILON ? 1 : span);
+      check(
+        Number.isFinite(scale) && scale > 0,
+        "Expected a finite positive feature scale",
+      );
+      return scale;
     });
+    this.dataMin_ = mins;
+    this.dataMax_ = maxes;
+    this.scale_ = scales;
     this.nFeaturesIn_ = p;
     return this;
   }
@@ -110,19 +137,35 @@ export class MinMaxScaler extends Transform {
     const [low, high] = this.options.featureRange ?? [0, 1];
     return x.map((row) =>
       row.map((v, j) => {
-        const z = (v - this.dataMin_![j]) * this.scale_![j] + low;
+        const min = this.dataMin_![j],
+          max = this.dataMax_![j],
+          scale = this.scale_![j];
+        const delta = v - min;
+        const z =
+          !Number.isFinite(max - min) || !Number.isFinite(high - low)
+            ? wideRange(v, min, max, low, high)
+            : (Number.isFinite(delta)
+                ? delta * scale
+                : (v / 2 - min / 2) * (2 * scale)) + low;
         return this.options.clip ? Math.min(high, Math.max(low, z)) : z;
       }),
     );
   }
   inverseTransform(x: Matrix) {
     matrix(x, fitted(this.nFeaturesIn_));
+    const [low, high] = this.options.featureRange ?? [0, 1];
     return x.map((row) =>
-      row.map(
-        (v, j) =>
-          (v - (this.options.featureRange?.[0] ?? 0)) / this.scale_![j] +
-          this.dataMin_![j],
-      ),
+      row.map((v, j) => {
+        const min = this.dataMin_![j],
+          max = this.dataMax_![j],
+          scale = this.scale_![j];
+        if (!Number.isFinite(max - min) || !Number.isFinite(high - low))
+          return wideRange(v, low, high, min, max);
+        const delta = (v - low) / scale;
+        return Number.isFinite(delta)
+          ? delta + min
+          : 2 * ((v / 2 - low / 2) / scale + min / 2);
+      }),
     );
   }
 }
@@ -385,7 +428,12 @@ export class ColumnTransformer extends Transform<Table> {
 function quantile(sorted: number[], fraction: number) {
   const position = fraction * (sorted.length - 1);
   const i = Math.floor(position);
-  return sorted[i] + (position - i) * (sorted[Math.ceil(position)] - sorted[i]);
+  const a = sorted[i],
+    b = sorted[Math.ceil(position)],
+    w = position - i;
+  const span = b - a;
+  if (!Number.isFinite(span)) return a * (1 - w) + b * w;
+  return w < 0.5 ? a + w * span : b - (1 - w) * span;
 }
 export class RobustScaler extends Transform {
   center_?: number[];
@@ -413,11 +461,11 @@ export class RobustScaler extends Transform {
     this.center_ = sorted.map((c) =>
       this.options.withCentering === false ? 0 : quantile(c, 0.5),
     );
-    this.scale_ = sorted.map((c) =>
-      this.options.withScaling === false
-        ? 1
-        : quantile(c, high / 100) - quantile(c, low / 100) || 1,
-    );
+    this.scale_ = sorted.map((c) => {
+      if (this.options.withScaling === false) return 1;
+      const span = quantile(c, high / 100) - quantile(c, low / 100);
+      return span < 10 * Number.EPSILON ? 1 : span;
+    });
     this.nFeaturesIn_ = p;
     return this;
   }

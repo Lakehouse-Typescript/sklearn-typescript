@@ -1,21 +1,23 @@
-# Sklearn TypeScript — Machine learning pipelines for JavaScript
+# Sklearn TypeScript
 
-Train a classifier in Node.js and run the saved model in a browser. This independent implementation follows scikit-learn conventions for tabular data, including preprocessing, cross-validation and prediction.
+Train a classifier in Node.js and use it in a browser. The saved pipeline includes the preprocessing steps, so new data goes through the same transformations as the training data. This independent TypeScript library follows scikit-learn conventions for tabular data and cross-validation.
 
 Node.js 20+ · [Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/sklearn-typescript/blob/main/FEATURES.md) · [Model selection and evaluation](GUIDE.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE) · [Notices](NOTICE)
 
 ## Quick start
 
-Run the [training demo](examples/train.mjs) from the checkout.
+Run the [training demo](examples/train.mjs) from the repository root. It saves a pipeline, loads it again and classifies two visitors.
 
 ```sh
 npm ci
 npm run demo
 ```
 
+The first prediction is `free` and the second is `paid`. The probability columns follow the same class order.
+
 ## Train a classifier
 
-Save this as `predict.mjs` in the built checkout and run `node predict.mjs`. The two features are sessions and minutes spent in an app.
+Here each row contains a visitor’s session count and time in the app, in minutes. Save this as `predict.mjs` in the repository root and run `node predict.mjs`.
 
 ```js
 import {
@@ -33,7 +35,7 @@ const restored = loadPredictor(saveModel(model));
 console.log(restored.predict([[2, 10], [8, 55]])); // ["free", "paid"]
 ```
 
-Each fold fits its own scaler and classifier. The final pipeline learns from all six rows and saves the scaling statistics and weights together. The restored model predicts `free` and `paid`.
+Each of the three validation folds fits its own scaler and classifier. All three score 1 on this small dataset. The final pipeline trains on all six rows and saves the scaling statistics with the weights.
 
 Run `npm pack` to create a local archive. In TypeScript, use `new LogisticRegression<string>()` for text labels.
 

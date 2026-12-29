@@ -25,6 +25,7 @@ import {
   KNeighborsRegressor,
   GaussianNB,
 } from "./neighbors.js";
+import { NamedPredictor } from "./named.js";
 import { Pipeline, TransformerPipeline, type Step } from "./pipeline.js";
 import {
   ColumnTransformer,
@@ -58,6 +59,7 @@ const types = {
   KNeighborsClassifier,
   KNeighborsRegressor,
   GaussianNB,
+  NamedPredictor,
   Pipeline,
   TransformerPipeline,
   ColumnTransformer,
@@ -110,7 +112,13 @@ function pack(model: object): RecordValue {
     return { ...data, classes_: fitted(model.classes_) };
   check("nFeaturesIn_" in model, "Unknown model");
   data.nFeaturesIn_ = fitted(model.nFeaturesIn_);
-  if (model instanceof Pipeline || model instanceof TransformerPipeline) {
+  if (model instanceof NamedPredictor) {
+    data.featureNamesIn_ = model.featureNamesIn_;
+    data.estimator_ = pack(model.estimator);
+  } else if (
+    model instanceof Pipeline ||
+    model instanceof TransformerPipeline
+  ) {
     data.steps_ = fitted(model.steps_).map(pack);
     if (model instanceof Pipeline)
       data.estimator_ = pack(fitted(model.estimator_));
@@ -279,6 +287,15 @@ function step(value: unknown): Step {
   check(result instanceof Transform, "Expected a transformer");
   return result;
 }
+function supervised(model: SavedEstimator) {
+  check(
+    model instanceof Classifier ||
+      model instanceof Regressor ||
+      model instanceof Pipeline,
+    "Expected a supervised estimator",
+  );
+  return model;
+}
 function unpack(value: unknown): SavedEstimator {
   record(value);
   const type = value.type;
@@ -293,19 +310,21 @@ function unpack(value: unknown): SavedEstimator {
     return model;
   }
   const p = positive(value.nFeaturesIn_);
+  if (type === "NamedPredictor") {
+    array(value.featureNamesIn_);
+    check(value.featureNamesIn_.length === p, "Invalid feature name count");
+    return new NamedPredictor<Label>(
+      supervised(unpack(value.estimator_)),
+      value.featureNamesIn_ as string[],
+    );
+  }
   if (type === "Pipeline" || type === "TransformerPipeline") {
     array(value.steps_);
     const steps = value.steps_.map(step);
     const templates = steps.map((s) => s.clone());
     let model: Pipeline | TransformerPipeline;
     if (type === "Pipeline") {
-      const estimator = unpack(value.estimator_);
-      check(
-        estimator instanceof Regressor ||
-          estimator instanceof Classifier ||
-          estimator instanceof Pipeline,
-        "Expected supervised estimator",
-      );
+      const estimator = supervised(unpack(value.estimator_));
       const pipeline = new Pipeline<Label>(templates, estimator.clone());
       pipeline.estimator_ = estimator;
       model = pipeline;
@@ -342,6 +361,7 @@ function unpack(value: unknown): SavedEstimator {
     types[
       type as Exclude<
         keyof typeof types,
+        | "NamedPredictor"
         | "ColumnTransformer"
         | "Pipeline"
         | "TransformerPipeline"
@@ -389,10 +409,13 @@ export function loadModel(json: string): SavedEstimator {
 export function loadPredictor(json: string): Predictor<Label, Table> {
   const model = loadModel(json);
   check(
-    model instanceof Classifier ||
-      model instanceof Regressor ||
-      model instanceof Pipeline,
-    "Expected a supervised estimator",
+    !(model instanceof NamedPredictor),
+    "Use loadNamedPredictor for a model with named features",
   );
+  return supervised(model);
+}
+export function loadNamedPredictor(json: string): NamedPredictor {
+  const model = loadModel(json);
+  check(model instanceof NamedPredictor, "Expected a named predictor");
   return model;
 }
