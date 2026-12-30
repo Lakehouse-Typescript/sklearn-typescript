@@ -1,3 +1,4 @@
+import { Transform } from "./base.js";
 import {
   aligned,
   check,
@@ -146,6 +147,69 @@ type Estimator<T extends Label> = Predictor<T, Table> & {
   readonly nFeaturesIn_?: number;
 };
 
+function orderedFeatures(
+  features: readonly string[],
+  width: number | undefined,
+) {
+  check(
+    Array.isArray(features) && features.length > 0,
+    "Choose at least one feature",
+  );
+  const names = new Set<string>();
+  for (const name of features) {
+    check(
+      typeof name === "string" && name.length > 0,
+      "Expected a nonempty feature name",
+    );
+    check(!names.has(name), `Duplicate feature "${name}"`);
+    names.add(name);
+  }
+  check(
+    width === undefined || width === features.length,
+    "Feature names must match the fitted estimator width",
+  );
+  return Object.freeze([...features]);
+}
+
+/** Bind a preprocessor to named records or Arrow columns and produce a numeric matrix. */
+export class NamedTransformer {
+  readonly featureNamesIn_: readonly string[];
+  constructor(
+    readonly transformer: Transform<Table>,
+    features: readonly string[],
+  ) {
+    check(
+      transformer instanceof Transform,
+      "Expected a positional transformer",
+    );
+    this.featureNamesIn_ = orderedFeatures(features, transformer.nFeaturesIn_);
+  }
+  get nFeaturesIn_() {
+    return this.transformer.nFeaturesIn_;
+  }
+  clone(): NamedTransformer {
+    return new NamedTransformer(this.transformer.clone(), this.featureNamesIn_);
+  }
+  getFeatureNamesOut() {
+    return this.transformer.getFeatureNamesOut(this.featureNamesIn_);
+  }
+  fit(input: NamedInput) {
+    this.transformer.fit(project(input, this.featureNamesIn_).x);
+    return this;
+  }
+  fitTransform(input: NamedInput) {
+    return this.transformer.fitTransform(
+      project(input, this.featureNamesIn_).x,
+    );
+  }
+  transform(input: NamedInput) {
+    const { x } = project(input, this.featureNamesIn_);
+    return !x.length && this.nFeaturesIn_ !== undefined
+      ? []
+      : this.transformer.transform(x);
+  }
+}
+
 /** Bind a supervised estimator to an explicit, ordered set of feature names. */
 export class NamedPredictor<T extends Label = Label> {
   readonly featureNamesIn_: readonly string[];
@@ -159,25 +223,7 @@ export class NamedPredictor<T extends Label = Label> {
           estimator?.task === "regression"),
       "Expected a positional supervised estimator",
     );
-    check(
-      Array.isArray(features) && features.length > 0,
-      "Choose at least one feature",
-    );
-    const names = new Set<string>();
-    for (const name of features) {
-      check(
-        typeof name === "string" && name.length > 0,
-        "Expected a nonempty feature name",
-      );
-      check(!names.has(name), `Duplicate feature "${name}"`);
-      names.add(name);
-    }
-    check(
-      estimator.nFeaturesIn_ === undefined ||
-        estimator.nFeaturesIn_ === features.length,
-      "Feature names must match the fitted estimator width",
-    );
-    this.featureNamesIn_ = Object.freeze([...features]);
+    this.featureNamesIn_ = orderedFeatures(features, estimator.nFeaturesIn_);
   }
   get task() {
     return this.estimator.task;

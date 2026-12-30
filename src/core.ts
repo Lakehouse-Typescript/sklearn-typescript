@@ -17,6 +17,7 @@ export interface Transformer<X extends Table = Matrix> {
   transform(x: X): number[][];
   fitTransform(x: X): number[][];
   clone(): Transformer<X>;
+  getFeatureNamesOut?(names?: readonly string[]): string[];
 }
 export class NotFittedError extends Error {
   override name = "NotFittedError";

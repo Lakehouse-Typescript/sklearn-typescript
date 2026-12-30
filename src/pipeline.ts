@@ -30,6 +30,17 @@ export class TransformerPipeline extends Transform<Table> {
   clone(): TransformerPipeline {
     return new TransformerPipeline(this.steps.map((s) => s.clone()));
   }
+  override getFeatureNamesOut(names?: readonly string[]) {
+    let output = super.getFeatureNamesOut(names);
+    for (const step of fitted(this.steps_)) {
+      check(
+        step.getFeatureNamesOut,
+        "Expected a transformer with output names",
+      );
+      output = step.getFeatureNamesOut(output);
+    }
+    return output;
+  }
   fit(x: Table) {
     const p = shape(x),
       steps = this.steps.map((s) => s.clone());

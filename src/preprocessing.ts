@@ -259,30 +259,33 @@ export class OneHotEncoder extends Transform<Table> {
   }
   transform(x: Table) {
     shape(x, fitted(this.nFeaturesIn_));
-    const maps = this.categories_!.map((c) => new Map(c.map((v, i) => [v, i])));
-    return x.map((row) =>
-      row.flatMap((v, j) => {
-        const c = this.categories_![j],
-          start = this.offset(c);
-        const idx = maps[j].get(v as Label);
-        check(
-          idx !== undefined || this.options.handleUnknown === "ignore",
-          `Unknown category at column ${j}`,
-        );
-        const out = zeros(c.length - start);
-        if (idx !== undefined && idx >= start) out[idx - start] = 1;
-        return out;
-      }),
-    );
+    // Map each category straight to its output position and allocate one row.
+    let width = 0;
+    const maps = this.categories_!.map((c) => {
+      const index = new Map<Label, number>(),
+        start = this.offset(c);
+      c.forEach((v, i) => index.set(v, i < start ? -1 : width++));
+      return index;
+    });
+    return x.map((row) => {
+      const out = zeros(width);
+      for (let j = 0; j < row.length; j++) {
+        const idx = maps[j].get(row[j] as Label);
+        if (idx === undefined)
+          check(
+            this.options.handleUnknown === "ignore",
+            `Unknown category at column ${j}`,
+          );
+        else if (idx >= 0) out[idx] = 1;
+      }
+      return out;
+    });
   }
-  getFeatureNamesOut(names?: readonly string[]) {
+  override getFeatureNamesOut(names?: readonly string[]) {
     const cats = fitted(this.categories_);
-    check(
-      !names || names.length === cats.length,
-      "Expected one name per feature",
-    );
+    const input = super.getFeatureNamesOut(names);
     return cats.flatMap((c, j) =>
-      c.slice(this.offset(c)).map((v) => (names?.[j] ?? "x" + j) + "_" + v),
+      c.slice(this.offset(c)).map((v) => input[j] + "_" + v),
     );
   }
 }
@@ -326,6 +329,19 @@ export class PolynomialFeatures extends Transform {
   }
   clone() {
     return new PolynomialFeatures({ ...this.options });
+  }
+  override getFeatureNamesOut(names?: readonly string[]) {
+    const input = super.getFeatureNamesOut(names);
+    return fitted(this.powers_).map((term) => {
+      const factors: string[] = [];
+      for (let i = 0; i < term.length;) {
+        const start = i,
+          col = term[i++];
+        while (i < term.length && term[i] === col) i++;
+        factors.push(input[col] + (i - start === 1 ? "" : "^" + (i - start)));
+      }
+      return factors.join(" ") || "1";
+    });
   }
   fit(x: Matrix) {
     const p = matrix(x),
@@ -382,6 +398,18 @@ export class ColumnTransformer extends Transform<Table> {
   }
   private select(x: Table, js: readonly number[]) {
     return x.map((row) => js.map((j) => row[j]));
+  }
+  override getFeatureNamesOut(names?: readonly string[]) {
+    const input = super.getFeatureNamesOut(names);
+    return fitted(this.transformers_).flatMap(({ columns, transformer }) => {
+      const selected = columns.map((j) => input[j]);
+      if (transformer === "passthrough") return selected;
+      check(
+        transformer.getFeatureNamesOut,
+        "Expected a transformer with output names",
+      );
+      return transformer.getFeatureNamesOut(selected);
+    });
   }
   fit(x: Table) {
     const p = shape(x),

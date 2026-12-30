@@ -47,6 +47,24 @@ mixed = make_pipeline(columns, LogisticRegression()).fit(training, labels)
 compare("mixed", mixed, np.array([[8, "red", 1], [14, "green", 0], [np.nan, "blue", 1]], dtype=object))
 compare("binary", LogisticRegression().fit(x[train], y[train] == 0), x[~train])
 
+names = ["fare", "color", "flag"]
+reversed_rows = [dict(zip(names[::-1], row[::-1])) for row in cases["mixed"]["rows"]]
+for name, model in [("named", mixed), ("preprocess", mixed[:-1])]:
+    export_model(model, folder / (name + ".json"), feature_names=names)
+    cases[name] = dict(cases["mixed"], named=True, rows=reversed_rows)
+cases["preprocess"]["transformed"] = mixed[:-1].transform(
+    np.array([[8, "red", 1], [14, "green", 0], [np.nan, "blue", 1]], dtype=object)
+).tolist()
+scaler = StandardScaler().fit(x[train])
+export_model(scaler, folder / "scale.json")
+cases["scale"] = dict(rows=x[~train].tolist(), transformed=scaler.transform(x[~train]).tolist())
+for bad_names in [["a", "a", "b", "c"], ["one"], "abcd", ["a", "b", "c", 1]]:
+    try:
+        dumps(scaler, feature_names=bad_names)
+    except ValueError:
+        continue
+    raise AssertionError("Expected invalid feature names to fail")
+
 features, target = load_diabetes(return_X_y=True)
 selection = np.arange(len(features)) % 5 != 0
 for name, estimator in [

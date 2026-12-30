@@ -1,5 +1,6 @@
 import {
   argmax,
+  check,
   fitted,
   type Matrix,
   type Label,
@@ -18,6 +19,18 @@ export abstract class Transform<
   abstract clone(): Transform<X>;
   fitTransform(x: X) {
     return this.fit(x).transform(x);
+  }
+  getFeatureNamesOut(names?: readonly string[]): string[] {
+    const width = fitted(this.nFeaturesIn_);
+    if (names === undefined)
+      return Array.from({ length: width }, (_, j) => "x" + j);
+    check(
+      Array.isArray(names) &&
+        names.length === width &&
+        names.every((name) => typeof name === "string"),
+      "Expected one name per feature",
+    );
+    return [...names];
   }
 }
 export abstract class Classifier<T extends Label> implements Predictor<T> {

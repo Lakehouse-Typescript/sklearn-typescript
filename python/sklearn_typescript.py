@@ -1,4 +1,4 @@
-"""Export a fitted scikit-learn predictor for loadPredictor in JavaScript."""
+"""Export fitted scikit-learn predictors and preprocessing steps for JavaScript."""
 
 import json
 import math
@@ -138,18 +138,37 @@ def _estimator(model):
     )
 
 
-def dumps(model):
-    """Return a browser-ready JSON string. Input rows follow training column order."""
-    if type(model) is Pipeline:
+def dumps(model, *, feature_names=None):
+    """Export positional rows by default. Supply feature_names for records and Arrow."""
+    transform = hasattr(model, "transform") and not hasattr(model, "predict")
+    if transform:
+        state = _transform(model)
+    elif type(model) is Pipeline:
         check_is_fitted(model)
         state = dict(type="Pipeline", nFeaturesIn_=int(model.n_features_in_),
                      steps_=_steps(model.steps[:-1]), estimator_=_estimator(model.steps[-1][1]))
     else:
         state = _estimator(model)
+    if feature_names is not None:
+        if isinstance(feature_names, str):
+            raise ValueError("Supply feature names in training column order")
+        names = list(feature_names)
+        width = state["nFeaturesIn_"]
+        if (len(names) != width or not all(isinstance(v, str) and v for v in names)
+                or len(set(names)) != width):
+            raise ValueError("Supply one distinct nonempty name per input column")
+        if hasattr(model, "feature_names_in_") and names != list(model.feature_names_in_):
+            raise ValueError("Feature names must follow the fitted column order")
+        if transform:
+            state = dict(type="NamedTransformer", nFeaturesIn_=width,
+                         featureNamesIn_=names, transformer_=state)
+        else:
+            state = dict(type="NamedPredictor", nFeaturesIn_=width,
+                         featureNamesIn_=names, estimator_=state)
     return json.dumps(dict(format="sklearn-typescript", version=1, model=state),
                       allow_nan=False, ensure_ascii=False, separators=(",", ":"))
 
 
-def export_model(model, path):
+def export_model(model, path, *, feature_names=None):
     """Write a fitted model to a UTF-8 JSON file."""
-    Path(path).write_text(dumps(model), encoding="utf-8")
+    Path(path).write_text(dumps(model, feature_names=feature_names), encoding="utf-8")

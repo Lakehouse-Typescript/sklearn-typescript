@@ -56,10 +56,14 @@
     "demo": "npm run build && node examples/train.mjs",
     "prepack": "npm run build",
     "format": "prettier --write src test examples reference/*.mjs package.json tsconfig*.json",
-    "coverage": "npm run build && node --experimental-test-coverage --test-coverage-include=\"dist/*.js\" --test test/*.test.mjs"
+    "coverage": "npm run build && node --experimental-test-coverage --test-coverage-include=\"dist/*.js\" --test test/*.test.mjs",
+    "lint": "node scripts/lint.mjs",
+    "lint:folders": "node scripts/lint.mjs --folders",
+    "lint:code": "oxlint . --disable-nested-config --format unix"
   },
   "devDependencies": {
     "arrow-typescript": ">=0.1.0",
+    "oxlint": ">=1.95.0",
     "prettier": ">=3",
     "typescript": ">=5.7"
   }

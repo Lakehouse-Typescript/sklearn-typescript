@@ -33,10 +33,15 @@ try {
   await page.goto("https://predict.test/");
   for (const [name, expected] of Object.entries(cases)) {
     const actual = await page.evaluate(
-      async ({ name, rows }) => {
-        const { loadPredictor } = await import("/dist/index.js");
-        const model = loadPredictor(
-          await (await fetch("/" + name + ".json")).text(),
+      async ({ name, rows, named, transform }) => {
+        const api = await import("/dist/index.js");
+        const json = await (await fetch("/" + name + ".json")).text();
+        if (transform) {
+          const load = named ? api.loadNamedTransformer : api.loadTransformer;
+          return { transformed: load(json).transform(rows) };
+        }
+        const model = (named ? api.loadNamedPredictor : api.loadPredictor)(
+          json,
         );
         const predictions = model.predict(rows);
         if (model.task === "regression")
@@ -48,8 +53,28 @@ try {
           probabilities: model.predictProba(rows),
         };
       },
-      { name, rows: expected.rows },
+      {
+        name,
+        rows: expected.rows,
+        named: expected.named,
+        transform: !!expected.transformed,
+      },
     );
+    if (expected.transformed) {
+      assert.equal(actual.transformed.length, expected.rows.length);
+      let error = 0;
+      for (const [i, row] of actual.transformed.entries()) {
+        assert.equal(row.length, expected.transformed[i].length);
+        for (const [j, value] of row.entries())
+          error = Math.max(error, Math.abs(value - expected.transformed[i][j]));
+      }
+      assert.ok(error < 1e-10);
+      console.log(name, {
+        rows: expected.rows.length,
+        maximumTransformError: error,
+      });
+      continue;
+    }
     if (!expected.probabilities) {
       assert.equal(actual.task, "regression");
       assert.equal(actual.predictions.length, expected.rows.length);

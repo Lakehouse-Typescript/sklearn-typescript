@@ -86,6 +86,33 @@ console.log(restored.predict([{ stops: 2, distance: 3, route: "A" }])); // [7]
 - Names match exactly. Each record supplies every feature as an own property. Extra fields stay outside the model. Arrow projection reads only the selected vectors and preserves row order across slices and batches. For bounded prediction memory, call `predict` on each batch.
 - Use finite numbers and integers in the JavaScript safe range, including Arrow 64-bit integers and `bigint` values. Convert decimals and timestamps to a chosen scale or unit before fitting. In a pipeline, route numeric `null` and `NaN` values through `SimpleImputer` and string or boolean categories through `OneHotEncoder`.
 
+## Share a preprocessor with another estimator
+
+`NamedTransformer` projects selected fields in training order and returns a numeric
+matrix. Fit on the training split and reuse the saved transformation for evaluation
+and serving. It accepts the same records, tables and record batches as `NamedPredictor`.
+
+```js
+import { NamedTransformer, StandardScaler, loadNamedTransformer, saveModel } from "sklearn-typescript";
+
+const scaler = new NamedTransformer(new StandardScaler(), ["distance", "stops"]);
+const training = scaler.fitTransform([
+  { distance: 2, stops: 1, minutes: 8 },
+  { distance: 4, stops: 3, minutes: 20 },
+]);
+const preprocess = loadNamedTransformer(saveModel(scaler));
+console.log(training); // [[-1, -1], [1, 1]]
+console.log(preprocess.transform([{ stops: 2, distance: 4 }])); // [[1, 0]]
+```
+
+For a positional matrix, save the fitted transformer directly and reload with
+`loadTransformer`. A `ColumnTransformer` or `TransformerPipeline` can also expand
+the input columns, for example by encoding categories. Call
+`preprocess.getFeatureNamesOut()` for the names in matrix order, including the
+retained one-hot levels, transformed groups and passthrough columns. Supply this
+list as `featureNames` when building an XGBoost `DMatrix`. Column groups use
+unprefixed names, like scikit-learn's `verbose_feature_names_out=False`.
+
 ## Persistence
 
 `saveModel` produces versioned JSON for a fitted built-in estimator or pipeline. Use `loadModel` and narrow by class, `loadPredictor` for positional inputs, or `loadNamedPredictor` for named inputs. Save a fitted search winner with `saveModel(search.bestEstimator_)` after checking that the winner exists. This format belongs to sklearn-typescript. Use trusted files and protect model data like training data, especially for neighbor models that retain samples and targets.
@@ -95,6 +122,11 @@ console.log(restored.predict([{ stops: 2, distance: 3, route: "A" }])); // [7]
 The [Python exporter](python/sklearn_typescript.py) writes the same versioned JSON as
 `saveModel`. Add the package's `python` folder to `PYTHONPATH` in the training environment.
 For an npm installation, the folder is `node_modules/sklearn-typescript/python`.
+
+You can export a preprocessing step, a preprocessing pipeline or a complete predictor.
+Use `export_model(scaler, "scale.json", feature_names=["distance", "stops"])` for
+`loadNamedTransformer`. The same `feature_names` argument on a predictor produces
+a model for `loadNamedPredictor`. Pass names in the fitted input order.
 
 ```python
 from sklearn.datasets import load_iris

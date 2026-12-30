@@ -81,6 +81,10 @@ export class KMeans extends Transform {
   clone() {
     return new KMeans({ ...this.options });
   }
+  override getFeatureNamesOut(names?: readonly string[]) {
+    super.getFeatureNamesOut(names);
+    return fitted(this.clusterCenters_).map((_, j) => "kmeans" + j);
+  }
   fit(x: Matrix) {
     const p = matrix(x),
       {

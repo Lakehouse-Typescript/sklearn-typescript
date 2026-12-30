@@ -24,6 +24,10 @@ export class PCA extends Transform {
   clone() {
     return new PCA({ ...this.options });
   }
+  override getFeatureNamesOut(names?: readonly string[]) {
+    super.getFeatureNamesOut(names);
+    return fitted(this.components_).map((_, j) => "pca" + j);
+  }
   fit(x: Matrix) {
     const p = matrix(x),
       max = Math.min(p, x.length);

@@ -15,16 +15,24 @@ import {
 import {
   ColumnTransformer,
   KNeighborsClassifier,
+  KMeans,
   LinearRegression,
   LogisticRegression,
   NamedPredictor,
+  NamedTransformer,
   NotFittedError,
   OneHotEncoder,
+  PCA,
   Pipeline,
+  PolynomialFeatures,
   SimpleImputer,
+  StandardScaler,
+  TransformerPipeline,
   loadModel,
   loadNamedPredictor,
+  loadNamedTransformer,
   loadPredictor,
+  loadTransformer,
   saveModel,
 } from "../dist/index.js";
 
@@ -37,6 +45,159 @@ const matrix = [
 const target = [5, 4, 11, 10];
 const rows = matrix.map(([a, b], i) => ({ b, id: BigInt(i), a, y: target[i] }));
 const regression = () => new NamedPredictor(new LinearRegression(), ["a", "b"]);
+
+test("a standalone named preprocessor learns from a single projection and reloads for prediction", () => {
+  const names = ["a", "b"];
+  const scaler = new NamedTransformer(new StandardScaler(), names);
+  names.reverse();
+  const batch = recordBatchFromArrays({
+    b: [20, 10, 30, 40],
+    target: [101, 201, 301, 401],
+    a: [0n, 1n, 3n, 7n],
+  }).slice(1, 3);
+  const reads = [];
+  const input = {
+    numRows: batch.numRows,
+    schema: batch.schema,
+    getChildAt(i) {
+      reads.push(i);
+      assert.notEqual(i, 1);
+      return batch.getChildAt(i);
+    },
+  };
+  assert.deepEqual(scaler.fitTransform(input), [
+    [-1, -1],
+    [1, 1],
+  ]);
+  assert.deepEqual(reads, [2, 0]);
+  const json = saveModel(scaler);
+  const restored = loadNamedTransformer(json);
+  assert.ok(loadModel(json) instanceof NamedTransformer);
+  assert.equal(saveModel(restored), json);
+  assert.deepEqual(restored.featureNamesIn_, ["a", "b"]);
+  assert.throws(() => restored.featureNamesIn_.reverse(), TypeError);
+  assert.deepEqual(restored.transform([{ b: 40, a: 0, target: 500 }]), [
+    [-2, 2],
+  ]);
+  assert.deepEqual(restored.transform(batch.slice(0, 0)), []);
+  assert.deepEqual(restored.transform([]), []);
+  assert.throws(() => restored.clone().transform(batch), NotFittedError);
+  assert.throws(() => restored.transform([{ b: 2 }]), /Missing column "a"/);
+  assert.throws(() => loadNamedPredictor(json), /named predictor/);
+  assert.throws(() => loadTransformer(json), /positional transformer/);
+  const positional = loadTransformer(saveModel(restored.transformer));
+  assert.deepEqual(positional.transform([[0, 40]]), [[-2, 2]]);
+  assert.throws(() => new NamedTransformer(positional, ["only"]), /width/);
+  assert.throws(
+    () => new NamedTransformer(positional, ["x", "x"]),
+    /Duplicate/,
+  );
+  const invalid = JSON.parse(json);
+  invalid.model.transformer_ = JSON.parse(
+    saveModel(regression().fit(rows, "y")),
+  ).model.estimator_;
+  assert.throws(
+    () => loadNamedTransformer(JSON.stringify(invalid)),
+    /Expected a transformer/,
+  );
+});
+
+test("named preprocessing handles multiple output columns and unseen categories after reload", () => {
+  const data = [
+    { city: "東京", fare: 0 },
+    { city: "Lima", fare: 2 },
+  ];
+  const columns = new ColumnTransformer([
+    { columns: [0], transformer: new StandardScaler() },
+    {
+      columns: [1],
+      transformer: new OneHotEncoder({ handleUnknown: "ignore" }),
+    },
+  ]);
+  const fitted = new NamedTransformer(new TransformerPipeline([columns]), [
+    "fare",
+    "city",
+  ]).fit(data);
+  const restored = loadNamedTransformer(saveModel(fitted));
+  assert.deepEqual(restored.getFeatureNamesOut(), [
+    "fare",
+    "city_Lima",
+    "city_東京",
+  ]);
+  assert.deepEqual(
+    restored.transform(
+      tableFromArrays({ city: ["東京", "Paris"], fare: [2, 1] }),
+    ),
+    [
+      [1, 0, 1],
+      [0, 0, 0],
+    ],
+  );
+});
+
+test("output names follow transformed column order, dropped levels and passthrough columns", () => {
+  const pipeline = new NamedTransformer(
+    new ColumnTransformer(
+      [
+        {
+          columns: [1],
+          transformer: new OneHotEncoder({
+            drop: "if_binary",
+            handleUnknown: "ignore",
+          }),
+        },
+        { columns: [2, 0], transformer: new PolynomialFeatures({ degree: 2 }) },
+      ],
+      { remainder: "passthrough" },
+    ),
+    ["cost", "tier", "count", "age"],
+  );
+  assert.throws(() => pipeline.getFeatureNamesOut(), NotFittedError);
+  pipeline.fit([
+    { cost: 3, count: 4, tier: "A", age: 10 },
+    { cost: 2, count: 5, tier: "B", age: 20 },
+  ]);
+  const restored = loadNamedTransformer(saveModel(pipeline));
+  const expected = [
+    "tier_B",
+    "1",
+    "count",
+    "cost",
+    "count^2",
+    "count cost",
+    "cost^2",
+    "age",
+  ];
+  assert.deepEqual(restored.getFeatureNamesOut(), expected);
+  assert.deepEqual(
+    restored.transform([
+      { cost: 3, count: 4, tier: "A", age: 10 },
+      { cost: 3, count: 4, tier: "B", age: 10 },
+      { cost: 3, count: 4, tier: "C", age: 10 },
+    ]),
+    [
+      [0, 1, 4, 3, 16, 12, 9, 10],
+      [1, 1, 4, 3, 16, 12, 9, 10],
+      [0, 1, 4, 3, 16, 12, 9, 10],
+    ],
+  );
+  const x = [
+    [0, 1],
+    [1, 2],
+    [3, 4],
+  ];
+  assert.deepEqual(new PCA({ nComponents: 1 }).fit(x).getFeatureNamesOut(), [
+    "pca0",
+  ]);
+  assert.deepEqual(
+    new KMeans({ nClusters: 2, randomState: 0 }).fit(x).getFeatureNamesOut(),
+    ["kmeans0", "kmeans1"],
+  );
+  assert.throws(
+    () => new StandardScaler().fit(x).getFeatureNamesOut(["only"]),
+    /one name/,
+  );
+});
 
 test("saved feature order survives reversed records, extra fields and Arrow batches", () => {
   const names = ["a", "b"];

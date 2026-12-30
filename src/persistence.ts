@@ -25,8 +25,8 @@ import {
   KNeighborsRegressor,
   GaussianNB,
 } from "./neighbors.js";
-import { NamedPredictor } from "./named.js";
-import { Pipeline, TransformerPipeline, type Step } from "./pipeline.js";
+import { NamedPredictor, NamedTransformer } from "./named.js";
+import { Pipeline, TransformerPipeline } from "./pipeline.js";
 import {
   ColumnTransformer,
   LabelEncoder,
@@ -60,6 +60,7 @@ const types = {
   KNeighborsRegressor,
   GaussianNB,
   NamedPredictor,
+  NamedTransformer,
   Pipeline,
   TransformerPipeline,
   ColumnTransformer,
@@ -115,6 +116,9 @@ function pack(model: object): RecordValue {
   if (model instanceof NamedPredictor) {
     data.featureNamesIn_ = model.featureNamesIn_;
     data.estimator_ = pack(model.estimator);
+  } else if (model instanceof NamedTransformer) {
+    data.featureNamesIn_ = model.featureNamesIn_;
+    data.transformer_ = pack(model.transformer);
   } else if (
     model instanceof Pipeline ||
     model instanceof TransformerPipeline
@@ -282,7 +286,7 @@ function validateState(model: SavedEstimator, p: number) {
     if (model.components_.length) matrix(model.components_, p);
   }
 }
-function step(value: unknown): Step {
+function step(value: unknown): Transform<Table> {
   const result = unpack(value);
   check(result instanceof Transform, "Expected a transformer");
   return result;
@@ -310,9 +314,14 @@ function unpack(value: unknown): SavedEstimator {
     return model;
   }
   const p = positive(value.nFeaturesIn_);
-  if (type === "NamedPredictor") {
+  if (type === "NamedPredictor" || type === "NamedTransformer") {
     array(value.featureNamesIn_);
     check(value.featureNamesIn_.length === p, "Invalid feature name count");
+    if (type === "NamedTransformer")
+      return new NamedTransformer(
+        step(value.transformer_),
+        value.featureNamesIn_ as string[],
+      );
     return new NamedPredictor<Label>(
       supervised(unpack(value.estimator_)),
       value.featureNamesIn_ as string[],
@@ -362,6 +371,7 @@ function unpack(value: unknown): SavedEstimator {
       type as Exclude<
         keyof typeof types,
         | "NamedPredictor"
+        | "NamedTransformer"
         | "ColumnTransformer"
         | "Pipeline"
         | "TransformerPipeline"
@@ -417,5 +427,15 @@ export function loadPredictor(json: string): Predictor<Label, Table> {
 export function loadNamedPredictor(json: string): NamedPredictor {
   const model = loadModel(json);
   check(model instanceof NamedPredictor, "Expected a named predictor");
+  return model;
+}
+export function loadTransformer(json: string): Transform<Table> {
+  const model = loadModel(json);
+  check(model instanceof Transform, "Expected a positional transformer");
+  return model;
+}
+export function loadNamedTransformer(json: string): NamedTransformer {
+  const model = loadModel(json);
+  check(model instanceof NamedTransformer, "Expected a named transformer");
   return model;
 }
