@@ -86,7 +86,7 @@ The package ships ES modules and TypeScript declarations. Browser projects can i
 
 ## Guides
 
-[Mixed data example](examples/train.mjs) · [Parameter search](examples/search.ts)
+[Mixed data example](examples/train.mjs) · [Parameter search](examples/search.ts) · [Export a numeric pipeline to ONNX](FEATURES.md#export-a-numeric-pipeline-to-onnx)
 
 ## Development
 

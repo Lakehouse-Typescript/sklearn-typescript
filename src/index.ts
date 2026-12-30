@@ -18,3 +18,4 @@ export * from "./metrics.js";
 export * from "./selection.js";
 export * from "./persistence.js";
 export * from "./named.js";
+export { toOnnxJson } from "./onnx.js";

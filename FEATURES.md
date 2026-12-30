@@ -117,6 +117,24 @@ unprefixed names, like scikit-learn's `verbose_feature_names_out=False`.
 
 `saveModel` produces versioned JSON for a fitted built-in estimator or pipeline. Use `loadModel` and narrow by class, `loadPredictor` for positional inputs, or `loadNamedPredictor` for named inputs. Save a fitted search winner with `saveModel(search.bestEstimator_)` after checking that the winner exists. This format belongs to sklearn-typescript. Use trusted files and protect model data like training data, especially for neighbor models that retain samples and targets.
 
+## Export a numeric pipeline to ONNX
+
+`toOnnxJson(fitted)` returns a standard ONNX ProtoJSON object with double-precision weights (opset 18, IR 9). Use a trained predictor or one restored from TypeScript or [Python](#serve-a-fitted-scikit-learn-pipeline). The [delivery example](examples/onnx.mjs) uses `onnx-typescript` to encode the graph and score an Arrow table. Run it in a project with `sklearn-typescript`, `onnx-typescript` and `arrow-typescript` installed.
+
+```js
+import { toOnnxJson } from "sklearn-typescript";
+import { modelFromJson, encodeModel, createSession, createTableFeeds } from "onnx-typescript";
+
+const bytes = encodeModel(modelFromJson(toOnnxJson(restored)));
+const feeds = createTableFeeds(bytes);
+const result = createSession(bytes).run(feeds([{ stops: 2, distance: 3 }]));
+console.log([...result.prediction.data]); // approximately [7]
+```
+
+- A `NamedPredictor` exports one `[batch, 1]` input per feature and joins them in training order. Positional predictors use one `features` matrix. To score records with that matrix, pass `{ columns: { features: ["distance", "stops"] } }` to `createTableFeeds`.
+- Supported pipeline steps include `SimpleImputer`, `StandardScaler`, `RobustScaler`, `MinMaxScaler`, `PCA` and groups of these steps in a `TransformerPipeline`. Use `{ nulls: "nan" }` for numeric missing values with a fitted imputer.
+- `LinearRegression`, `Ridge`, `Lasso` and `ElasticNet` return a `prediction` vector. `LogisticRegression` returns a `label` vector and a `probabilities` matrix in `classes_` order. The graph's `classes` metadata stores that order as JSON. The session's `outputNames` includes any suffixes added to keep names unique.
+
 ## Serve a fitted scikit-learn pipeline
 
 The [Python exporter](python/sklearn_typescript.py) writes the same versioned JSON as
