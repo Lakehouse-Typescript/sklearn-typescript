@@ -2,7 +2,7 @@
 
 Train a classifier in Node.js and use it in a browser. The saved pipeline includes the preprocessing steps, so new data goes through the same transformations as the training data. This independent TypeScript library follows scikit-learn conventions for tabular data and cross-validation.
 
-Node.js 20+ · [Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/sklearn-typescript/blob/main/FEATURES.md) · [Model selection and evaluation](GUIDE.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE) · [Notices](NOTICE)
+Node.js 20+ · [Quick start](#quick-start) · [Next step](#score-a-revised-delivery) · [Features](https://github.com/Lakehouse-Typescript/sklearn-typescript/blob/main/FEATURES.md) · [Model selection and evaluation](GUIDE.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE) · [Notices](NOTICE)
 
 ## Quick start
 
@@ -40,5 +40,9 @@ Each of the three validation folds fits its own scaler and classifier. All three
 Run `npm pack` to create a local archive. In TypeScript, use `new LogisticRegression<string>()` for text labels.
 
 [Predict delivery time](examples/delivery.mjs) · [Tune parameters](examples/search.ts) · [Find clusters](GUIDE.md#find-clusters) · [Reference checks](reference/README.md)
+
+## Score a revised delivery
+
+In the [delivery model example](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs/blob/main/docs/guides/feature-serving.md), training reads the original Hudi snapshot. Scoring uses the revised distance. Compare the estimates from the two models for the same delivery ID.
 
 [Use a Python-trained classifier or regressor in a browser](FEATURES.md#serve-a-fitted-scikit-learn-pipeline)
