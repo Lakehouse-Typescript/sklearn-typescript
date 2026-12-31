@@ -11,20 +11,40 @@ import {
   integer,
   matrix,
   mean,
+  normScale,
   Random,
   range,
-  sum,
   zeros,
   type Matrix,
   type Label,
 } from "./core.js";
+
+// Compare lengths before squaring. A finite separation may have a square
+// of zero or Infinity, even when the final within-cluster error is finite.
+function distanceCost(distances: number[]) {
+  let total = 0;
+  for (const d of distances) {
+    total += d * d;
+  }
+  if (total >= 2 ** -1022 && Number.isFinite(total)) {
+    return { norm: Math.sqrt(total), inertia: total };
+  }
+  const scale = Number.isFinite(total) ? 1 / normScale : normScale;
+  total = 0;
+  for (const d of distances) {
+    total += (d / scale) ** 2;
+  }
+  // Keep the norm for comparing runs even when inertia rounds to zero.
+  return { norm: Math.sqrt(total) * scale, inertia: total * scale * scale };
+}
 
 function initialize(x: Matrix, k: number, rng: Random) {
   const centers = [[...x[Math.floor(rng.uniform() * x.length)]]];
   if (k === 1) {
     return centers;
   }
-  let distances = x.map((r) => distance2(r, centers[0]));
+  let distances = x.map((r) => euclidean(r, centers[0]));
+  const weights = new Array<number>(x.length);
   // Keep the winning distances separate while evaluating the next candidate.
   let winner = new Array<number>(x.length),
     trialDistances = new Array<number>(x.length);
@@ -32,20 +52,25 @@ function initialize(x: Matrix, k: number, rng: Random) {
   while (centers.length < k) {
     let best = Infinity,
       index = 0;
-    const total = finite(sum(distances), "K-means inertia");
+    // Normalize before squaring so widely separated seeds are still usable.
+    const scale = distances[argmax(distances)] || 1;
+    let total = 0;
+    for (let j = 0; j < x.length; j++) {
+      const d = distances[j];
+      weights[j] = d === scale ? 1 : (d / scale) ** 2;
+      total += weights[j];
+    }
     for (let trial = 0; trial < trials; trial++) {
       let cut = rng.uniform() * total,
         i = 0;
-      while (i < x.length - 1 && cut > distances[i]) {
-        cut -= distances[i++];
+      while (i < x.length - 1 && cut > weights[i]) {
+        cut -= weights[i++];
       }
-      let cost = 0;
       for (let j = 0; j < x.length; j++) {
-        const d = Math.min(distances[j], distance2(x[j], x[i]));
-        trialDistances[j] = d;
-        cost += d;
+        trialDistances[j] = Math.min(distances[j], euclidean(x[j], x[i]));
       }
-      if (cost < best) {
+      const cost = distanceCost(trialDistances).norm;
+      if (trial === 0 || cost < best) {
         best = cost;
         index = i;
         [winner, trialDistances] = [trialDistances, winner];
@@ -74,6 +99,19 @@ function assign(
         min = d;
         label = i;
       }
+    }
+    // Only recheck the row if squaring may have lost the ordering.
+    if (min < 2 ** -1022 || !Number.isFinite(min)) {
+      min = Infinity;
+      for (let i = 0; i < centers.length; i++) {
+        const d = euclidean(row, centers[i]);
+        if (d < min) {
+          min = d;
+          label = i;
+        }
+      }
+    } else {
+      min = Math.sqrt(min);
     }
     distances[j] = min;
     if (labels[j] !== label) {
@@ -121,8 +159,11 @@ function updateCenters(
   distances: number[],
 ) {
   const counts = zeros(k);
-  for (const label of labels) {
-    counts[label]++;
+  const radii = zeros(k);
+  for (let i = 0; i < labels.length; i++) {
+    const c = labels[i];
+    counts[c]++;
+    radii[c] = Math.max(radii[c], distances[i]);
   }
   const members = counts.includes(0)
     ? relocateEmpty(labels, distances, counts)
@@ -159,9 +200,26 @@ function updateCenters(
     }
   }
   const largest = argmax(counts);
+  let groups: number[][] | undefined;
   return counts.map((count, c) => {
     const i = count ? c : largest;
-    return sums[i].map((v, j) => origins[i][j] + v / counts[i]);
+    return sums[i].map((v, j) => {
+      const origin = origins[i][j];
+      const value = origin + v / counts[i];
+      // Mixed signs can cancel most of the sum. Only group the original
+      // observations for a compensated mean when precision is at risk.
+      if (
+        !Number.isFinite(value) ||
+        (origin === 0 && Math.abs(value) < Math.sqrt(Number.EPSILON) * radii[i])
+      ) {
+        if (!groups) {
+          groups = range(k).map(() => []);
+          members.forEach((id, n) => groups![id].push(n));
+        }
+        return mean(groups[i].map((n) => x[n][j]));
+      }
+      return value;
+    });
   });
 }
 
@@ -215,15 +273,12 @@ export class KMeans extends Transform {
       );
     }
     const rng = new Random(randomState);
+    const center = columns(x).map(mean);
     const tolerance =
-      tol *
-      mean(
-        columns(x).map((col) => {
-          const m = mean(col);
-          return mean(col.map((v) => (v - m) ** 2));
-        }),
-      );
+      Math.sqrt(tol / (x.length * p)) *
+      distanceCost(x.map((row) => euclidean(row, center))).norm;
     let best = Infinity,
+      inertia = Infinity,
       bestCenters: number[][] = [],
       bestLabels: number[] = [],
       iterations = 0;
@@ -247,25 +302,28 @@ export class KMeans extends Transform {
         if (means.every((row, i) => row.every((v, j) => v === centers[i][j]))) {
           break;
         }
-        const shift = sum(means.map((row, i) => distance2(row, centers[i])));
+        const shift = distanceCost(
+          means.map((row, i) => euclidean(row, centers[i])),
+        ).norm;
         centers = means;
         assignment = assign(x, centers, assignment);
         if (shift <= tolerance || unchanged) {
           break;
         }
       }
-      const cost = finite(sum(assignment.distances), "K-means inertia");
-      if (cost < best) {
-        best = cost;
+      const cost = distanceCost(assignment.distances);
+      if (cost.norm < best) {
+        best = cost.norm;
+        inertia = cost.inertia;
         bestCenters = centers;
         bestLabels = assignment.labels;
         iterations = iter;
       }
     }
+    this.inertia_ = finite(inertia, "K-means inertia");
     this.nFeaturesIn_ = p;
     this.clusterCenters_ = bestCenters;
     this.labels_ = bestLabels;
-    this.inertia_ = best;
     this.nIter_ = iterations;
     return this;
   }
@@ -282,7 +340,7 @@ export class KMeans extends Transform {
   }
   score(x: Matrix) {
     matrix(x, fitted(this.nFeaturesIn_));
-    return -sum(assign(x, this.clusterCenters_!).distances);
+    return -distanceCost(assign(x, this.clusterCenters_!).distances).inertia;
   }
 }
 

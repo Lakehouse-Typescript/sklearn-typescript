@@ -139,14 +139,24 @@ export function distance2(a: readonly number[], b: readonly number[]) {
   for (let i = 0; i < a.length; i++) s += (a[i] - b[i]) ** 2;
   return s;
 }
+// A binary shift preserves significands. Even the smallest positive double
+// becomes 2^-474 when shifted up, and the largest drops below 2^424 when
+// shifted down, leaving room to square and sum the differences.
+export const normScale = 2 ** 600;
 export function euclidean(a: readonly number[], b: readonly number[]) {
   const squared = distance2(a, b);
   if (squared >= 2 ** -1022 && Number.isFinite(squared))
     return Math.sqrt(squared);
-  // The distance can be representable even when its square overflows or underflows.
-  let norm = 0;
-  for (let i = 0; i < a.length; i++) norm = Math.hypot(norm, a[i] - b[i]);
-  return norm;
+  // Subtract first for tiny distances, but scale first for opposite extremes.
+  const small = Number.isFinite(squared);
+  let total = 0;
+  for (let i = 0; i < a.length; i++) {
+    const d = small
+      ? (a[i] - b[i]) * normScale
+      : a[i] / normScale - b[i] / normScale;
+    total += d * d;
+  }
+  return small ? Math.sqrt(total) / normScale : Math.sqrt(total) * normScale;
 }
 export function softmax(x: number[]) {
   const max = x[argmax(x)];
