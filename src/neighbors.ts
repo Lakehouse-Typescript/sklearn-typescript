@@ -3,6 +3,7 @@ import {
   argmax,
   check,
   columns,
+  compensatedAverage,
   encode,
   euclidean,
   finite,
@@ -10,7 +11,9 @@ import {
   integer,
   matrix,
   mean,
+  normScale,
   numeric,
+  scaledDistance,
   softmax,
   zeros,
   type Label,
@@ -55,6 +58,79 @@ function nearestFew(
   return { distances, indices };
 }
 
+function nearestMany(
+  samples: Matrix,
+  row: readonly number[],
+  k: number,
+  metric: typeof euclidean,
+) {
+  const nearest: { index: number; distance: number }[] = [];
+  const trim = () => {
+    nearest.sort((a, b) => a.distance - b.distance);
+    nearest.length = k;
+    return nearest[k - 1].distance;
+  };
+  let cutoff: number | undefined;
+  for (let index = 0; index < samples.length; index++) {
+    const distance = metric(row, samples[index]);
+    // Stable sorting retains the earliest training samples at equal distances.
+    if (cutoff !== undefined && distance >= cutoff) {
+      continue;
+    }
+    nearest.push({ index, distance });
+    if (nearest.length === 2 * k) {
+      cutoff = trim();
+    }
+  }
+  trim();
+  return {
+    indices: nearest.map((item) => item.index),
+    distances: nearest.map((item) => item.distance),
+  };
+}
+
+function neighborSearch(
+  model: NearestNeighbors,
+  x: Matrix,
+  k = model.options.nNeighbors ?? 5,
+) {
+  const samples = fitted(model.samples_);
+  matrix(x, fitted(model.nFeaturesIn_));
+  check(
+    integer(k, "nNeighbors") <= samples.length,
+    "nNeighbors exceeds training sample count",
+  );
+  const manhattan = model.options.metric === "manhattan";
+  const metric = manhattan ? manhattanDistance : euclidean;
+  return (row: readonly number[]) => {
+    const { distances, indices } =
+      k <= 16
+        ? nearestFew(samples, row, k, manhattan)
+        : nearestMany(samples, row, k, metric);
+    let scaled: number[] | undefined;
+    if (distances[k - 1] === Infinity) {
+      // The cutoff may have discarded closer rows that also rounded to Infinity.
+      // Keep the finite prefix intact, since scaling can erase tiny distances.
+      const wide = nearestMany(samples, row, k, (a, b) =>
+        scaledDistance(a, b, manhattan),
+      );
+      scaled = wide.distances;
+      for (let j = distances.indexOf(Infinity); j < k; j++) {
+        indices[j] = wide.indices[j];
+      }
+    }
+    return { distances, indices, scaled };
+  };
+}
+
+function relativeWeight(d: number[], scaled: number[] | undefined, j: number) {
+  if (scaled && d[j] === Infinity) {
+    const first = d[0] === Infinity ? scaled[0] : d[0] / normScale;
+    return first / scaled[j];
+  }
+  return d[j] === d[0] ? 1 : d[0] / d[j];
+}
+
 export class NearestNeighbors {
   samples_?: number[][];
   nFeaturesIn_?: number;
@@ -78,70 +154,56 @@ export class NearestNeighbors {
     return this;
   }
   kneighbors(x: Matrix, nNeighbors = this.options.nNeighbors ?? 5) {
-    const samples = fitted(this.samples_);
-    matrix(x, fitted(this.nFeaturesIn_));
-    check(
-      integer(nNeighbors, "nNeighbors") <= samples.length,
-      "nNeighbors exceeds training sample count",
-    );
+    const search = neighborSearch(this, x, nNeighbors);
     const distances: number[][] = [],
       indices: number[][] = [];
-    const manhattan = this.options.metric === "manhattan";
     for (const row of x) {
-      if (nNeighbors <= 16) {
-        const nearest = nearestFew(samples, row, nNeighbors, manhattan);
-        distances.push(nearest.distances);
-        indices.push(nearest.indices);
-        continue;
-      }
-      const nearest: { index: number; distance: number }[] = [];
-      const trim = () => {
-        nearest.sort((a, b) => a.distance - b.distance);
-        nearest.length = nNeighbors;
-        return nearest[nNeighbors - 1].distance;
-      };
-      let cutoff: number | undefined;
-      for (let index = 0; index < samples.length; index++) {
-        const other = samples[index];
-        const distance = manhattan
-          ? manhattanDistance(row, other)
-          : euclidean(row, other);
-        // Stable sorting retains the earliest training samples at equal distances.
-        if (cutoff !== undefined && distance >= cutoff) continue;
-        nearest.push({ index, distance });
-        if (nearest.length === 2 * nNeighbors) cutoff = trim();
-      }
-      trim();
-      indices.push(nearest.map((item) => item.index));
-      distances.push(nearest.map((item) => item.distance));
+      const nearest = search(row);
+      distances.push(nearest.distances);
+      indices.push(nearest.indices);
     }
     return { distances, indices };
   }
   /** @internal */
-  aggregate(x: Matrix, values: number[], k?: number) {
-    const { distances, indices } = this.kneighbors(x);
-    return indices.map((order, i) => {
-      const d = distances[i],
-        acc = zeros(k ?? 1);
-      const weight = (j: number) =>
-        this.options.weights !== "distance" || d[j] === d[0] ? 1 : d[0] / d[j];
-      let total = 0;
-      for (let j = 0; j < order.length; j++) {
-        const w = weight(j);
+  aggregate(x: Matrix, values: number[], classes?: number) {
+    const search = neighborSearch(this, x);
+    const weighted = this.options.weights === "distance";
+    return x.map((row) => {
+      const { distances: d, indices, scaled } = search(row);
+      const acc = zeros(classes ?? indices.length);
+      let total = 0,
+        low = Infinity,
+        high = -Infinity;
+      for (let j = 0; j < indices.length; j++) {
+        if (weighted && d[0] === 0 && d[j] !== 0) {
+          break;
+        }
+        const w = weighted ? relativeWeight(d, scaled, j) : 1;
         total += w;
-        const value = values[order[j]];
-        if (k) acc[value] += w;
-        else acc[0] += value * w;
+        const value = values[indices[j]];
+        if (classes) {
+          acc[value] += w;
+          continue;
+        }
+        low = Math.min(low, value);
+        high = Math.max(high, value);
+        acc[j] = value * w;
+        if (w < 2 ** -1022) {
+          // A subnormal or zero ratio can still matter for a large target.
+          // Shift both distances toward the middle before applying the weight.
+          const far = d[j] === Infinity ? scaled![j] : d[j] / normScale;
+          const ratio = (d[0] * normScale) / far;
+          acc[j] = ((value / normScale) * ratio) / normScale;
+        }
       }
-      // Large finite targets can overflow the sum before division by total.
-      if (!k && !Number.isFinite(acc[0])) {
-        let scale = 0, sum = 0;
-        for (const index of order) scale = Math.max(scale, Math.abs(values[index]));
-        for (let j = 0; j < order.length; j++)
-          sum += (values[order[j]] / scale) * weight(j);
-        return [(sum / total) * scale];
+      if (!classes) {
+        // A rounded sum of weights can push the quotient past a finite endpoint.
+        const average = compensatedAverage(acc, total);
+        return [Math.max(low, Math.min(high, average))];
       }
-      for (let j = 0; j < acc.length; j++) acc[j] /= total;
+      for (let j = 0; j < acc.length; j++) {
+        acc[j] /= total;
+      }
       return acc;
     });
   }

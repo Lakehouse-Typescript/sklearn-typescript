@@ -20,7 +20,9 @@ Classifiers accept labels of one type per dataset, using strings, booleans or fi
 
 The iterative linear models expose `converged_` and `nIter_`. Scaling features and increasing `maxIter` can help convergence. Regression and PCA use a dense Jacobi singular value decomposition. Tree features use float32 split precision.
 
-Neighbor searches scan the fitted samples and preserve training order for equal distances. With `weights: "distance"`, exact matches share the full weight. Otherwise each weight is proportional to the reciprocal distance. For large datasets, plan for up to quadratic distance work in DBSCAN and silhouette scoring.
+Neighbor searches scan the fitted samples and preserve training order for equal distances. With `weights: "distance"`, exact matches share the full weight. Otherwise each weight is proportional to the reciprocal distance. If a distance exceeds `Number.MAX_VALUE`, `kneighbors` reports `Infinity` and uses scaled distances to rank those neighbors and compute their weights.
+
+For large datasets, plan for up to quadratic distance work in DBSCAN and silhouette scoring.
 
 ## Transformations
 

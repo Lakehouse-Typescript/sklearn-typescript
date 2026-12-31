@@ -101,6 +101,9 @@ export function sum(x: readonly number[]) {
 export function mean(x: readonly number[]) {
   if (!x.length) return NaN;
   if (x.every((v) => v === x[0])) return x[0];
+  return compensatedAverage(x, x.length);
+}
+export function compensatedAverage(x: readonly number[], divisor: number) {
   // Compensate the sum itself. Subtracting a large first observation from
   // every sample can erase a small remainder before summation even begins.
   function average(scale: number) {
@@ -114,7 +117,7 @@ export function mean(x: readonly number[]) {
           Math.abs(total) >= Math.abs(v) ? total - next + v : v - next + total;
       total = next;
     }
-    return ((total + error) / x.length) * scale;
+    return ((total + error) / divisor) * scale;
   }
   const result = average(1);
   return Number.isFinite(result)
@@ -143,20 +146,32 @@ export function distance2(a: readonly number[], b: readonly number[]) {
 // becomes 2^-474 when shifted up, and the largest drops below 2^424 when
 // shifted down, leaving room to square and sum the differences.
 export const normScale = 2 ** 600;
+// Scale before subtraction so even opposite endpoints have a finite difference.
+export function scaledDistance(
+  a: readonly number[],
+  b: readonly number[],
+  manhattan: boolean,
+) {
+  let total = 0;
+  for (let i = 0; i < a.length; i++) {
+    const d = a[i] / normScale - b[i] / normScale;
+    total += manhattan ? Math.abs(d) : d * d;
+  }
+  return manhattan ? total : Math.sqrt(total);
+}
 export function euclidean(a: readonly number[], b: readonly number[]) {
   const squared = distance2(a, b);
   if (squared >= 2 ** -1022 && Number.isFinite(squared))
     return Math.sqrt(squared);
-  // Subtract first for tiny distances, but scale first for opposite extremes.
-  const small = Number.isFinite(squared);
+  if (!Number.isFinite(squared)) {
+    return scaledDistance(a, b, false) * normScale;
+  }
   let total = 0;
   for (let i = 0; i < a.length; i++) {
-    const d = small
-      ? (a[i] - b[i]) * normScale
-      : a[i] / normScale - b[i] / normScale;
+    const d = (a[i] - b[i]) * normScale;
     total += d * d;
   }
-  return small ? Math.sqrt(total) / normScale : Math.sqrt(total) * normScale;
+  return Math.sqrt(total) / normScale;
 }
 export function softmax(x: number[]) {
   const max = x[argmax(x)];
