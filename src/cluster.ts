@@ -21,33 +21,51 @@ import {
 
 function initialize(x: Matrix, k: number, rng: Random) {
   const centers = [[...x[Math.floor(rng.uniform() * x.length)]]];
+  if (k === 1) {
+    return centers;
+  }
   let distances = x.map((r) => distance2(r, centers[0]));
+  // Keep the winning distances separate while evaluating the next candidate.
+  let winner = new Array<number>(x.length),
+    trialDistances = new Array<number>(x.length);
   const trials = 2 + Math.floor(Math.log(k));
   while (centers.length < k) {
     let best = Infinity,
-      index = 0,
-      updated = distances;
+      index = 0;
     const total = finite(sum(distances), "K-means inertia");
     for (let trial = 0; trial < trials; trial++) {
       let cut = rng.uniform() * total,
         i = 0;
-      while (i < x.length - 1 && cut > distances[i]) cut -= distances[i++];
-      const next = x.map((r, j) => Math.min(distances[j], distance2(r, x[i])));
-      const cost = sum(next);
+      while (i < x.length - 1 && cut > distances[i]) {
+        cut -= distances[i++];
+      }
+      let cost = 0;
+      for (let j = 0; j < x.length; j++) {
+        const d = Math.min(distances[j], distance2(x[j], x[i]));
+        trialDistances[j] = d;
+        cost += d;
+      }
       if (cost < best) {
         best = cost;
         index = i;
-        updated = next;
+        [winner, trialDistances] = [trialDistances, winner];
       }
     }
-    distances = updated;
+    [distances, winner] = [winner, distances];
     centers.push([...x[index]]);
   }
   return centers;
 }
-function assign(x: Matrix, centers: Matrix) {
-  const distances: number[] = [];
-  const labels = x.map((row) => {
+function assign(
+  x: Matrix,
+  centers: Matrix,
+  previous?: { labels: number[]; distances: number[] },
+) {
+  const distances = previous?.distances ?? new Array<number>(x.length);
+  const labels = previous?.labels ?? new Array<number>(x.length);
+  let unchanged = previous !== undefined;
+  for (let j = 0; j < x.length; j++) {
+    const row = x[j];
     let min = Infinity,
       label = 0;
     for (let i = 0; i < centers.length; i++) {
@@ -57,11 +75,96 @@ function assign(x: Matrix, centers: Matrix) {
         label = i;
       }
     }
-    distances.push(min);
-    return label;
-  });
-  return { distances, labels };
+    distances[j] = min;
+    if (labels[j] !== label) {
+      labels[j] = label;
+      unchanged = false;
+    }
+  }
+  return { distances, labels, unchanged };
 }
+
+function relocateEmpty(
+  labels: number[],
+  distances: number[],
+  counts: number[],
+) {
+  // Keep the original assignments for the convergence check. Move rows before
+  // summing so removing a distant point cannot cancel the entire donor sum.
+  const members = labels.slice();
+  const order = range(labels.length).sort(
+    (a, b) => distances[b] - distances[a],
+  );
+  let cursor = 0;
+  for (let c = 0; c < counts.length; c++) {
+    if (counts[c]) {
+      continue;
+    }
+    while (cursor < order.length && counts[labels[order[cursor]]] === 1) {
+      cursor++;
+    }
+    const i = order[cursor++];
+    if (!distances[i]) {
+      break;
+    }
+    counts[labels[i]]--;
+    counts[c]++;
+    members[i] = c;
+  }
+  return members;
+}
+
+function updateCenters(
+  x: Matrix,
+  k: number,
+  labels: number[],
+  distances: number[],
+) {
+  const counts = zeros(k);
+  for (const label of labels) {
+    counts[label]++;
+  }
+  const members = counts.includes(0)
+    ? relocateEmpty(labels, distances, counts)
+    : labels;
+  // Subtract the endpoint nearest zero in each cluster and feature. This
+  // removes common offsets without introducing one for mixed-sign values.
+  const origins = new Array<number[]>(k);
+  const p = x[0].length;
+  for (let i = 0; i < x.length; i++) {
+    const c = members[i],
+      row = x[i],
+      origin = origins[c];
+    if (!origin) {
+      origins[c] = [...row];
+      continue;
+    }
+    for (let j = 0; j < p; j++) {
+      const v = origin[j];
+      if (v > 0) {
+        origin[j] = Math.max(0, Math.min(v, row[j]));
+      } else if (v < 0) {
+        origin[j] = Math.min(0, Math.max(v, row[j]));
+      }
+    }
+  }
+  const sums = range(k).map(() => zeros(p));
+  for (let i = 0; i < x.length; i++) {
+    const c = members[i],
+      row = x[i],
+      origin = origins[c],
+      total = sums[c];
+    for (let j = 0; j < p; j++) {
+      total[j] += row[j] - origin[j];
+    }
+  }
+  const largest = argmax(counts);
+  return counts.map((count, c) => {
+    const i = count ? c : largest;
+    return sums[i].map((v, j) => origins[i][j] + v / counts[i]);
+  });
+}
+
 export interface KMeansOptions {
   nClusters?: number;
   randomState?: number;
@@ -105,11 +208,12 @@ export class KMeans extends Transform {
     if (typeof init !== "string") {
       matrix(init, p);
       check(init.length === k, "Expected one center per cluster");
-    } else
+    } else {
       check(
         init === "random" || init === "k-means++",
         "Invalid initialization",
       );
+    }
     const rng = new Random(randomState);
     const tolerance =
       tol *
@@ -133,57 +237,28 @@ export class KMeans extends Transform {
                 .slice(0, k)
                 .map((i) => [...x[i]])
             : init.map((r) => [...r]);
-      let iter = 0,
-        previous: number[] = [];
+      let iter = 0;
+      let assignment = assign(x, centers);
       while (iter < maxIter) {
         iter++;
-        const { labels, distances } = assign(x, centers);
-        const counts = zeros(k),
-          next = range(k).map(() => zeros(p));
-        labels.forEach((c, i) => {
-          counts[c]++;
-          for (let j = 0; j < p; j++) next[c][j] += x[i][j];
-        });
-        if (counts.includes(0)) {
-          const order = range(x.length).sort(
-            (a, b) => distances[b] - distances[a],
-          );
-          let cursor = 0;
-          for (let c = 0; c < k; c++)
-            if (!counts[c]) {
-              while (
-                cursor < order.length &&
-                counts[labels[order[cursor]]] === 1
-              )
-                cursor++;
-              const i = order[cursor++],
-                from = labels[i];
-              if (!distances[i]) break;
-              counts[from]--;
-              counts[c]++;
-              for (let j = 0; j < p; j++) {
-                next[from][j] -= x[i][j];
-                next[c][j] = x[i][j];
-              }
-            }
+        const { labels, distances, unchanged } = assignment;
+        const means = updateCenters(x, k, labels, distances);
+        // Reuse the last assignment only when the stored centers are identical.
+        if (means.every((row, i) => row.every((v, j) => v === centers[i][j]))) {
+          break;
         }
-        const largest = argmax(counts);
-        const means = next.map((_, c) => {
-          const i = counts[c] ? c : largest;
-          return next[i].map((v) => v / counts[i]);
-        });
         const shift = sum(means.map((row, i) => distance2(row, centers[i])));
         centers = means;
-        if (shift <= tolerance || labels.every((v, i) => v === previous[i]))
+        assignment = assign(x, centers, assignment);
+        if (shift <= tolerance || unchanged) {
           break;
-        previous = labels;
+        }
       }
-      const { labels, distances } = assign(x, centers),
-        cost = finite(sum(distances), "K-means inertia");
+      const cost = finite(sum(assignment.distances), "K-means inertia");
       if (cost < best) {
         best = cost;
         bestCenters = centers;
-        bestLabels = labels;
+        bestLabels = assignment.labels;
         iterations = iter;
       }
     }

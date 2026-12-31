@@ -6,6 +6,7 @@ import {
   MinMaxScaler,
   SimpleImputer,
   Pipeline,
+  KMeans,
   KNeighborsClassifier,
   saveModel,
   loadModel,
@@ -137,4 +138,57 @@ test("unrepresentable min-max scales leave a fitted transformer usable", () => {
   const x = [[-2], [0], [2]];
   assert.deepEqual(wide.fitTransform(x), [[-1e308], [0], [1e308]]);
   assert.deepEqual(wide.inverseTransform(wide.transform(x)), x);
+});
+
+test("K-means preserves short intervals on a large timestamp offset", () => {
+  for (const base of [1.7e15, -1.7e15]) {
+    const x = Array.from({ length: 100 }, (_, i) => [base + (i % 4)]);
+    const init = [Object.freeze([base]), Object.freeze([base + 3])];
+    const model = new KMeans({ nClusters: 2, init }).fit(x);
+    const expected = x.map((_, i) => Number(i % 4 >= 2));
+    for (const m of [model, loadModel(saveModel(model))]) {
+      assert.deepEqual(m.clusterCenters_, [[base + 0.5], [base + 2.5]]);
+      assert.deepEqual(m.labels_, expected);
+      assert.deepEqual(m.predict(x), expected);
+      assert.equal(m.inertia_, 25);
+      assert.equal(m.score(x), -25);
+    }
+  }
+});
+
+test("K-means++ converges immediately when the seeds match both distinct rows", () => {
+  const rows = [Object.freeze([1.7e15 + 1]), Object.freeze([1.7e15 + 3])];
+  const x = Array.from({ length: 200 }, (_, i) => rows[i % 2]);
+  const model = new KMeans({ nClusters: 2, randomState: 42 }).fit(x);
+  assert.equal(model.nIter_, 1);
+  assert.equal(model.inertia_, 0);
+  assert.deepEqual(model.clusterCenters_, rows);
+});
+
+test("relocating a distant sample preserves the mean of the remaining rows", () => {
+  const x = [[1e20], [2], [4]];
+  const model = new KMeans({
+    nClusters: 2,
+    init: [[0], [0]],
+    maxIter: 1,
+  }).fit(x);
+  assert.deepEqual(model.clusterCenters_, [[3], [1e20]]);
+  assert.deepEqual(model.labels_, [1, 0, 0]);
+  assert.equal(model.inertia_, 2);
+});
+
+test("the last assignment uses the rounded centers that will be saved", () => {
+  const base = 2 ** 52;
+  const x = [0, 1, 2, 3].map((v) => [base + v]);
+  const model = new KMeans({
+    nClusters: 2,
+    init: [[base + 3], [base]],
+    maxIter: 1,
+  }).fit(x);
+  // Both half-integer centers round down. The second row now ties.
+  assert.deepEqual(model.clusterCenters_, [[base + 2], [base]]);
+  assert.deepEqual(model.labels_, [1, 0, 0, 0]);
+  const restored = loadModel(saveModel(model));
+  assert.deepEqual(restored.predict(x), model.labels_);
+  assert.equal(-restored.score(x), model.inertia_);
 });
