@@ -24,6 +24,19 @@ export interface NamedColumns {
 
 export type NamedInput = NamedColumns | readonly object[];
 
+// Vector.get() returns the value, even when several rows share one physical run.
+function scalarType(type: unknown): unknown {
+  let seen: Set<object> | undefined;
+  while (type && typeof type === "object" && "kind" in type && type.kind === "runEndEncoded") {
+    const fields = "fields" in type && type.fields;
+    if (!Array.isArray(fields) || fields.length !== 2 || fields[0]?.nullable !== false ||
+        !["int16", "int32", "int64"].includes(fields[0].type) || seen?.has(type)) return undefined;
+    (seen ??= new Set()).add(type);
+    type = fields[1]?.type;
+  }
+  return type;
+}
+
 const scalarTypes = new Set([
   "null",
   "bool",
@@ -76,7 +89,7 @@ function reader(input: NamedInput, names: readonly string[]) {
   const columns = names.map((name) => {
     const index = positions.get(name);
     if (index === undefined) throw new RangeError(`Missing column "${name}"`);
-    const { type } = table.schema.fields[index];
+    const type = scalarType(table.schema.fields[index].type);
     // A decimal or timestamp can return a bigint too, but its scale or unit matters.
     check(
       typeof type === "string" && scalarTypes.has(type),

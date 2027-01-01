@@ -443,3 +443,17 @@ test("constructor and model loader validate the saved mapping and the fitted wid
     assert.throws(() => loadModel(JSON.stringify(saved)), RangeError);
   }
 });
+
+test("a named scaler uses every logical row in a run-end encoded feature", () => {
+  const type = { kind: "runEndEncoded", fields: [{ type: "int64", nullable: false }, { type: "float64" }] };
+  const values = [1, 1, 3, 3];
+  const input = {
+    numRows: values.length,
+    schema: { fields: [{ name: "value", type }] },
+    getChildAt: () => ({ length: values.length, get: i => values[i] }),
+  };
+  const scaler = new NamedTransformer(new StandardScaler(), ["value"]);
+  assert.deepEqual(scaler.fitTransform(input), [[-1], [-1], [1], [1]]);
+  type.fields[1].type = { kind: "timestamp", unit: "ns" };
+  assert.throws(() => scaler.transform(input), /Unsupported Arrow type/);
+});
