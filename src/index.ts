@@ -19,3 +19,4 @@ export * from "./selection.js";
 export * from "./persistence.js";
 export * from "./named.js";
 export { toOnnxJson } from "./onnx.js";
+export type { Transform } from "./base.js";

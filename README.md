@@ -2,7 +2,7 @@
 
 Train a classifier in Node.js and use it in a browser. The saved pipeline includes the preprocessing steps, so new data goes through the same transformations as the training data. This independent TypeScript library follows scikit-learn conventions for tabular data and cross-validation.
 
-Node.js 20+ · [Quick start](#quick-start) · [Next step](#score-a-revised-delivery) · [Features](https://github.com/Lakehouse-Typescript/sklearn-typescript/blob/main/FEATURES.md) · [Model selection and evaluation](GUIDE.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE) · [Notices](NOTICE)
+Node.js 20+ · [Quick start](#quick-start) · [Install from source](#install-from-source) · [Next step](#score-a-revised-delivery) · [Features](https://github.com/Lakehouse-Typescript/sklearn-typescript/blob/main/FEATURES.md) · [Model selection and evaluation](GUIDE.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE) · [Notices](NOTICE)
 
 ## Quick start
 
@@ -46,3 +46,15 @@ Run `npm pack` to create a local archive. In TypeScript, use `new LogisticRegres
 In the [delivery model example](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs/blob/main/docs/guides/feature-serving.md), training reads the original Hudi snapshot. Scoring uses the revised distance. Compare the estimates from the two models for the same delivery ID.
 
 [Use a Python-trained classifier or regressor in a browser](FEATURES.md#serve-a-fitted-scikit-learn-pipeline)
+
+## Install from source
+
+From the repository root, install this checkout in a temporary project. The last command imports `LogisticRegression` from the archive and prints its name.
+
+```sh
+npm install
+app=$(mktemp -d)
+npm pack --silent --pack-destination "$app"
+npm --prefix "$app" install "$app"/*.tgz
+(cd "$app" && node --input-type=module -e "import { LogisticRegression } from 'sklearn-typescript'; console.log(LogisticRegression.name)")
+```
