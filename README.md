@@ -2,7 +2,7 @@
 
 Train a classifier in Node.js and use it in a browser. The saved pipeline includes the preprocessing steps, so new data goes through the same transformations as the training data. This independent TypeScript library follows scikit-learn conventions for tabular data and cross-validation.
 
-Node.js 20+ · [Quick start](#quick-start) · [Install from source](#install-from-source) · [Next step](#score-a-revised-delivery) · [Features](https://github.com/Lakehouse-Typescript/sklearn-typescript/blob/main/FEATURES.md) · [Model selection and evaluation](GUIDE.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE) · [Notices](NOTICE)
+Node.js 20+ · [Quick start](#quick-start) · [Install from source](#install-from-source) · [Score a revised delivery](#score-a-revised-delivery) · [Features](https://github.com/Lakehouse-Typescript/sklearn-typescript/blob/main/FEATURES.md) · [Model selection and evaluation](GUIDE.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE) · [Notices](NOTICE)
 
 ## Quick start
 
@@ -49,7 +49,7 @@ In the [delivery model example](https://github.com/Lakehouse-Typescript/lakehous
 
 ## Install from source
 
-From the repository root, install this checkout in a temporary project. The last command imports `LogisticRegression` from the archive and prints its name.
+Run these commands from the repository root to test the package in a temporary project. The final command prints `LogisticRegression`, confirming that the installed package exports it.
 
 ```sh
 npm install

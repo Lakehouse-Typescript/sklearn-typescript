@@ -1,5 +1,7 @@
 # Compare with scikit-learn
 
+[Project overview](../README.md) · [Quick start](../README.md#quick-start) · [Features](../FEATURES.md) · [Guide](../GUIDE.md)
+
 Run the comparison from the package root. The recorded cases use scikit-learn 1.10.0. Run the local generator in an isolated Python environment to compare more seeds.
 
 ```sh

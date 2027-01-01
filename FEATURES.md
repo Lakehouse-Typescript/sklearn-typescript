@@ -1,6 +1,10 @@
 # API guide
 
-[Quick start](README.md) · [Mixed columns](examples/train.mjs) · [Typed parameter search](examples/search.ts)
+[Project overview](README.md) · [Quick start](README.md#quick-start) · [Guide](GUIDE.md)
+
+[Estimators](#estimators) · [Transformations](#transformations) · [Clustering](#clustering) · [Evaluation](#evaluation) · [Train and serve by feature name](#train-and-serve-by-feature-name) · [Share a preprocessor with another estimator](#share-a-preprocessor-with-another-estimator) · [Persistence](#persistence) · [Export a numeric pipeline to ONNX](#export-a-numeric-pipeline-to-onnx) · [Serve a fitted scikit-learn pipeline](#serve-a-fitted-scikit-learn-pipeline)
+
+[Mixed columns](examples/train.mjs) · [Typed parameter search](examples/search.ts)
 
 ## Estimators
 

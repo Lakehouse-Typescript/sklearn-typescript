@@ -1,6 +1,6 @@
 # Sklearn TypeScript — Model selection and evaluation
 
-[Project and setup](README.md)
+[Project overview](README.md) · [Quick start](README.md#quick-start) · [Features](FEATURES.md)
 
 ## Estimate delivery time with median imputation
 
