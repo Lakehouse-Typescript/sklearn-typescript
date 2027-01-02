@@ -1,4 +1,4 @@
-# Sklearn TypeScript
+# Sklearn TypeScript - Train and evaluate machine learning pipelines
 
 Train a classifier in Node.js and use it in a browser. The saved pipeline includes the preprocessing steps, so new data goes through the same transformations as the training data. This independent TypeScript library follows scikit-learn conventions for tabular data and cross-validation.
 
