@@ -30,10 +30,20 @@ export function confusionMatrix(
   b: readonly Label[],
   labels?: readonly Label[],
 ) {
-  const all = paired(a, b);
-  const order = labels ?? all;
-  check(unique(order).length === order.length, "Labels must be distinct");
+  const order = labels ?? paired(a, b);
+  if (labels !== undefined) {
+    aligned(a, b.length);
+    aligned(b, a.length);
+    validateLabels(a, a[0]);
+    validateLabels(b, a[0]);
+    check(unique(labels).length === labels.length, "Labels must be distinct");
+  }
   const index = new Map(order.map((v, i) => [v, i]));
+  if (labels !== undefined)
+    check(
+      a.some((label) => index.has(label)),
+      "At least one label must occur in the true classes",
+    );
   const counts = order.map(() => zeros(order.length));
   for (let i = 0; i < a.length; i++) {
     const j = index.get(a[i]),
