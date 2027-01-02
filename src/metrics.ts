@@ -78,28 +78,56 @@ function measure(
   { average = "binary", posLabel = 1 }: AverageOptions,
 ) {
   if (average === "micro") return accuracyScore(a, b);
-  const { labels, support, predicted, correct } = classCounts(a, b);
-  const scores = correct.map((tp, i) => {
+  function score(tp: number, actual: number, guessed: number) {
     const d =
       mode === "f1"
-        ? support[i] + predicted[i]
+        ? actual + guessed
         : mode === "precision"
-          ? predicted[i]
-          : support[i];
+          ? guessed
+          : actual;
     return d ? ((mode === "f1" ? 2 : 1) * tp) / d : 0;
-  });
+  }
+  if (average === "binary") {
+    aligned(a, b.length);
+    aligned(b, a.length);
+    validateLabels(a, a[0]);
+    validateLabels(b, a[0]);
+    if (typeof a[0] === "boolean" && (posLabel === 0 || posLabel === 1)) {
+      posLabel = Boolean(posLabel);
+    }
+
+    // Only the positive class needs counts. Track one other label to
+    // distinguish an absent positive class from a multiclass input.
+    const invalidLabels =
+      "Specify posLabel for binary scores or choose macro, weighted or micro averaging for multiple classes";
+    let other: Label | undefined;
+    let actual = 0,
+      guessed = 0,
+      tp = 0;
+    for (let i = 0; i < a.length; i++) {
+      if (a[i] === posLabel) {
+        actual++;
+        if (b[i] === posLabel) {
+          tp++;
+        }
+      } else {
+        other ??= a[i];
+        check(other === a[i], invalidLabels);
+      }
+      if (b[i] === posLabel) {
+        guessed++;
+      } else {
+        other ??= b[i];
+        check(other === b[i], invalidLabels);
+      }
+    }
+    return score(tp, actual, guessed);
+  }
+  const { support, predicted, correct } = classCounts(a, b);
+  const scores = correct.map((tp, i) => score(tp, support[i], predicted[i]));
   if (average === "macro") return mean(scores);
-  if (average === "weighted")
-    return sum(scores.map((v, i) => v * support[i])) / a.length;
-  check(
-    average === "binary" && labels.length <= 2,
-    "Choose macro, weighted or micro averaging for multiple classes",
-  );
-  const i = labels.indexOf(
-    typeof labels[0] === "boolean" && posLabel === 1 ? true : posLabel,
-  );
-  check(i >= 0 || labels.length === 1, "Specify posLabel for binary scores");
-  return scores[i] ?? 0;
+  check(average === "weighted", "Unknown averaging mode");
+  return sum(scores.map((v, i) => v * support[i])) / a.length;
 }
 export function precisionScore(
   a: readonly Label[],
@@ -205,7 +233,8 @@ function scaledDifferences(
   }
   // A scalar reference is the rounded target mean. The signed residuals
   // recover the exact spread when that mean lies between adjacent floats.
-  if (typeof b === "number") sum = Math.max(0, sum - (drift / a.length) * drift);
+  if (typeof b === "number")
+    sum = Math.max(0, sum - (drift / a.length) * drift);
   return { scale, sum };
 }
 function residuals(a: readonly number[], b: readonly number[], power: 1 | 2) {
